@@ -275,3 +275,9 @@ h2.sec{display:flex}
 /* oyun açıkken arayüz animasyonları ve bulanıklık efektleri kapanır */
 body.gaming *,body.gaming *::before,body.gaming *::after{animation:none!important;transition:none!important}
 body.gaming .dock,body.gaming .top,body.gaming .stats,body.gaming .upd{backdrop-filter:none!important}
+
+/* Fabulously Optimized odaklı ana sayfa */
+.pill.fo{border-color:var(--or);box-shadow:0 0 16px rgba(255,106,26,.25)}
+.card.fo{display:grid;grid-template-columns:minmax(220px,1fr) 1.4fr}.card.fo .cv{height:100%;min-height:150px}.card.fo .cv::after{background:linear-gradient(90deg,transparent 60%,var(--s1))}
+.card.fo .cb{margin-top:0;padding:18px 20px}
+@media (max-width:900px){.card.fo{grid-template-columns:1fr}.card.fo .cv{height:150px}}

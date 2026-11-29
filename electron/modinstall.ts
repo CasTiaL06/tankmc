@@ -6,7 +6,7 @@ import { safeJoin } from './launchargs'
 import { readZip } from './zip'
 
 export interface ModRec { projectId: string; versionId: string; title: string; version: string; file: string; icon: string | null; enabled: boolean; dep: boolean }
-export interface Instance { id: string; name: string; mc: string; loader: string; mods: ModRec[]; icon?: string | null; pack?: { projectId: string; versionId: string } }
+export interface Instance { id: string; name: string; mc: string; loader: string; mods: ModRec[]; icon?: string | null; forMc?: string; pack?: { projectId: string; versionId: string } }
 export interface Api { getJson(p: string, params?: Record<string, string | number>): Promise<any>; getBytes(url: string, size?: number): Promise<Buffer> }
 export interface Ctx { root: string; api: Api }
 
@@ -22,7 +22,7 @@ function clean(x: any): Instance | null {
   const mods: ModRec[] = (Array.isArray(x.mods) ? x.mods : []).filter((m: any) => m && ID.test(String(m.projectId)) && FILE.test(String(m.file))).slice(0, 2000).map((m: any) => ({
     projectId: m.projectId, versionId: String(m.versionId ?? '').slice(0, 64), title: String(m.title ?? m.file).slice(0, 80), version: String(m.version ?? '').slice(0, 40), file: m.file,
     icon: typeof m.icon === 'string' && m.icon.startsWith('https://cdn.modrinth.com/') ? m.icon : null, enabled: m.enabled !== false, dep: m.dep === true }))
-  return { id: x.id, name: x.name.slice(0, 40), mc: x.mc, loader: x.loader, mods, icon: typeof x.icon === 'string' && x.icon.startsWith('https://cdn.modrinth.com/') ? x.icon : null, pack: x.pack && ID.test(String(x.pack.projectId)) ? { projectId: x.pack.projectId, versionId: String(x.pack.versionId ?? '').slice(0, 64) } : undefined }
+  return { id: x.id, name: x.name.slice(0, 40), mc: x.mc, loader: x.loader, mods, icon: typeof x.icon === 'string' && x.icon.startsWith('https://cdn.modrinth.com/') ? x.icon : null, forMc: typeof x.forMc === 'string' && MC.test(x.forMc) ? x.forMc : undefined, pack: x.pack && ID.test(String(x.pack.projectId)) ? { projectId: x.pack.projectId, versionId: String(x.pack.versionId ?? '').slice(0, 64) } : undefined }
 }
 export function loadAll(c: Ctx): Instance[] {
   try { const r = JSON.parse(fs.readFileSync(listFile(c), 'utf8')); return Array.isArray(r) ? r.map(clean).filter((x): x is Instance => !!x) : [] } catch { return [] }
@@ -116,7 +116,7 @@ export const updateMod = (c: Ctx, instId: string, pid: string) => lock(async () 
 })
 
 // .mrpack (Modrinth mod paketi): dizin dosyası + indirmeler + overrides. Her dosya hash ile doğrulanır; adres izin listesine uymak zorundadır.
-export const installModpack = (c: Ctx, pid: string, versionId?: string) => lock(async () => {
+async function installPackInner(c: Ctx, pid: string, versionId?: string, opts: { forMc?: string; name?: string } = {}) {
   if (!ID.test(pid)) throw new Error('Geçersiz proje kimliği')
   const vers: any[] = await c.api.getJson(`/project/${pid}/version`)
   const cand = vers.filter(v => v.files?.some((f: any) => /\.mrpack$/i.test(f.filename)))
@@ -135,6 +135,8 @@ export const installModpack = (c: Ctx, pid: string, versionId?: string) => lock(
   const l = loadAll(c); if (l.length >= 50) throw new Error('En fazla 50 profil oluşturulabilir')
   const pj = await c.api.getJson('/project/' + pid).catch(() => null) // ikon ve ad için; alınamazsa paket yine kurulur
   const inst: Instance = { id: crypto.randomUUID(), name: String(j.name ?? pj?.title ?? 'Mod paketi').trim().slice(0, 40) || 'Mod paketi', mc, loader, mods: [], icon: typeof pj?.icon_url === 'string' && pj.icon_url.startsWith('https://cdn.modrinth.com/') ? pj.icon_url : null, pack: { projectId: pid, versionId: String(ver.id).slice(0, 64) } }
+  if (opts.forMc) inst.forMc = opts.forMc
+  if (opts.name) inst.name = opts.name.slice(0, 40)
   const dir = instDir(c, inst.id); fs.mkdirSync(dir, { recursive: true })
   try {
     const files = j.files.filter((f: any) => f?.env?.client !== 'unsupported'); let k = 0
@@ -152,7 +154,8 @@ export const installModpack = (c: Ctx, pid: string, versionId?: string) => lock(
     }
     l.push(inst); commit(c, l); return { instance: inst }
   } catch (e) { fs.rmSync(dir, { recursive: true, force: true }); throw e }
-})
+}
+export const installModpack = (c: Ctx, pid: string, versionId?: string) => lock(() => installPackInner(c, pid, versionId))
 
 // Sürüm seçici için liste: modda profile uyumlu sürümler, pakette .mrpack içeren tüm sürümler (yeniden eskiye)
 export async function listVersions(c: Ctx, kind: 'mod' | 'pack', pid: string, instId?: string) {
@@ -164,3 +167,30 @@ export async function listVersions(c: Ctx, kind: 'mod' | 'pack', pid: string, in
     date: String(v.date_published ?? '').slice(0, 10), mc: (Array.isArray(v.game_versions) ? v.game_versions : []).slice(0, 6).map(String), loaders: (Array.isArray(v.loaders) ? v.loaders : []).filter((l: string) => LOADERS.includes(l)) }))
   return { versions, recommended: pickVersion(list)?.id ? String(pickVersion(list).id) : null }
 }
+
+// ---- Fabulously Optimized: her Minecraft sürümü için hazır paket ----
+export const FO_SLUG = 'fabulously-optimized'
+const numCmp = (a: string, b: string) => { const x = a.split('.').map(Number), y = b.split('.').map(Number); for (let i = 0; i < 3; i++) { const d = (y[i] ?? 0) - (x[i] ?? 0); if (d) return d } return 0 }
+// Projenin desteklediği Minecraft sürümleri (yalnızca kararlı sürüm numaraları, yeniden eskiye) ve tanıtım bilgileri
+export async function foInfo(c: Ctx) {
+  const p = await c.api.getJson('/project/' + FO_SLUG)
+  if (!ID.test(String(p.id))) throw new Error('Geçersiz proje bilgisi')
+  const all: string[] = (Array.isArray(p.game_versions) ? p.game_versions : []).map((v: unknown) => String(v))
+  const versions = [...new Set(all.filter(v => /^\d+\.\d+(\.\d+)?$/.test(v)))].sort(numCmp)
+  const img = (u: unknown) => (typeof u === 'string' && u.startsWith('https://cdn.modrinth.com/') ? u : null)
+  const g = (Array.isArray(p.gallery) ? p.gallery : []).find((x: any) => x?.featured) ?? p.gallery?.[0]
+  return { id: String(p.id), title: String(p.title ?? 'Fabulously Optimized'), desc: String(p.description ?? ''), icon: img(p.icon_url), cover: img(g?.url), downloads: Number(p.downloads) || 0, follows: Number(p.followers) || 0, versions }
+}
+// Bu Minecraft sürümünün FO profili varsa onu döndürür; yoksa uygun paket sürümünü indirip yeni profil olarak kurar
+export const ensureFo = (c: Ctx, mc: string) => lock(async () => {
+  if (!MC.test(mc)) throw new Error('Geçersiz Minecraft sürümü')
+  const pid = String((await c.api.getJson('/project/' + FO_SLUG)).id)
+  if (!ID.test(pid)) throw new Error('Geçersiz proje bilgisi')
+  const l = loadAll(c), have = l.find(i => i.pack?.projectId === pid && (i.forMc === mc || (!i.forMc && i.mc === mc)))
+  if (have) { if (!have.forMc) { have.forMc = mc; commit(c, l) } return { instance: have, created: false } }
+  const vers: any[] = await c.api.getJson(`/project/${pid}/version`, { loaders: JSON.stringify(['fabric']), game_versions: JSON.stringify([mc]) })
+  const ver = pickVersion(vers.filter(v => v.files?.some((f: any) => /\.mrpack$/i.test(f.filename))))
+  if (!ver) throw new Error(`Fabulously Optimized, Minecraft ${mc} için bulunamadı`)
+  const r = await installPackInner(c, pid, String(ver.id), { forMc: mc, name: `Fabulously Optimized ${mc}` })
+  return { instance: r.instance, created: true }
+})

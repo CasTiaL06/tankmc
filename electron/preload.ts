@@ -21,6 +21,7 @@ contextBridge.exposeInMainWorld('tank', {
     installPack: (p: string, v?: string) => ipcRenderer.invoke('mods:installPack', p, v),
     open: (u: string) => ipcRenderer.invoke('app:open', u),
   },
+  fo: { info: () => ipcRenderer.invoke('fo:info'), ensure: (mc: string) => ipcRenderer.invoke('fo:ensure', mc) },
   win: { min: () => ipcRenderer.invoke('win:min'), max: () => ipcRenderer.invoke('win:max'), close: () => ipcRenderer.invoke('win:close') },
   acc: {
     list: () => ipcRenderer.invoke('acc:list'), add: (n: string) => ipcRenderer.invoke('acc:add', n),

@@ -181,6 +181,10 @@ h('update:notes', () => { if (ust.page && ust.page.startsWith(`https://github.co
 h('downloads:list', () => ({ tasks: dl.list() }))
 h('downloads:cancel', (id: unknown) => ({ cancelled: dl.cancel(String(id)) }))
 h('downloads:clear', () => { dl.clear(); return {} })
+// Fabulously Optimized: sürüm seçince o sürümün paketi otomatik kurulur
+let foCache: { at: number; v: any } | null = null
+h('fo:info', async () => { if (!foCache || Date.now() - foCache.at > 600_000) { const v = await mi.foInfo(mctx()); await trList([v]); foCache = { at: Date.now(), v } } return { info: foCache.v } })
+h('fo:ensure', (mc: unknown) => withTask('pack', `Fabulously Optimized ${String(mc).slice(0, 12)} kuruluyor…`, c => mi.ensureFo(c, String(mc)), r => `Fabulously Optimized ${r.instance.mc}`))
 h('stats:get', () => ({ stats: stats.summarize(stats.loadSessions(data.dir)) }))
 h('news:get', async () => { const items = (await news.latest()).map(x => ({ ...x, desc: x.text })); await trList(items); return { news: items.map(({ desc, ...x }) => ({ ...x, text: desc })) } })
 h('mods:search', async (o: unknown) => { const r = await mr.search(o as any); await trList(r.hits); return r })

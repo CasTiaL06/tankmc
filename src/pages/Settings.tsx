@@ -48,7 +48,7 @@ export default function Settings({ upd }: { upd: Upd }) {
           <Row t="Minecraft klasörü" s="Yeni dosyalar buraya indirilir; mevcut dosyalar taşınmaz"><div className="row"><input type="text" readOnly title={s.gameDir || defDir} value={s.gameDir || defDir} /><button className="btn g" onClick={pickDir}>Seç…</button>{s.gameDir && <button className="btn g" onClick={() => up({ gameDir: '' })}>Varsayılan</button>}</div></Row></>}
         {tab === 'Görünüm' && <>
           <Row t="Arayüz boyutu" s="Uygulama çok büyük veya küçük görünüyorsa değiştir; hemen uygulanır"><div className="row"><input type="range" min={70} max={120} step={5} value={s.uiScale} onChange={e => up({ uiScale: +e.target.value })} /><b style={{ width: 52 }}>%{s.uiScale}</b></div></Row>
-          <Row t="Açıklamaları Türkçeye çevir" s="Mod açıklamaları ve Minecraft haberleri ücretsiz bir çeviri servisiyle (MyMemory) çevrilir; günlük sınırı vardır ve çeviri hatalı olabilir. Kapalıyken özgün metin gösterilir."><Toggle on={s.translate} set={v => up({ translate: v })} /></Row></>}
+          <Row t="Açıklamaları Türkçeye çevir" s="Minecraft haberleri ve paket açıklaması ücretsiz bir çeviri servisiyle (MyMemory) çevrilir; günlük sınırı vardır ve çeviri hatalı olabilir. Kapalıyken özgün metin gösterilir."><Toggle on={s.translate} set={v => up({ translate: v })} /></Row></>}
         {tab === 'Launcher' && <>
           <Row t="Otomatik güncelleme" s="Açılışta yeni sürüm olup olmadığını kontrol eder (GitHub Releases)"><Toggle on={s.autoUpdate} set={v => up({ autoUpdate: v })} /></Row>
           <Row t="Beta sürümlerini dahil et" s="Önizleme (pre-release) sürümleri de önerilir"><Toggle on={s.betaUpdates} set={v => up({ betaUpdates: v })} /></Row>

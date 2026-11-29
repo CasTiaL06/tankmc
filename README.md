@@ -6,28 +6,18 @@ Modern, ücretsiz ve açık kaynak bir **Minecraft Java Edition** launcher'ı. E
 
 ## Durum
 
+TankClient, **Fabulously Optimized** (FO) odaklıdır: Ana sayfada bir Minecraft sürümü seçilince o sürümün FO paketi Modrinth'ten otomatik kurulur ve onunla girilir. FO'nun olmadığı sürümlerde (veya FO kapatılınca) Vanilla başlatılır.
+
 | Alan | Durum |
 |---|---|
-| Arayüz (çerçevesiz pencere, üst arama çubuğu, alt oyun çubuğu, sağ sütun, tasarım görselleri) | Yazıldı; görsel olarak denenmedi |
-| Skin (Mojang doku sunucusundan gerçek skin, kenar çubuğunda kafa, Oyuncu sayfasında tam vücut) | Yazıldı; gerçek hesapla denenmedi |
-| Çevrimdışı hesaplar (Microsoft sahipliği şartlı, en fazla 5, hesap değiştirici) | Yazıldı; çevrimdışı UUID algoritması test edildi |
-| Sürüm seçimi (mod ve mod paketi kurarken), Fabulously Optimized sabit öne çıkan | Yazıldı; sahte API ile test edildi |
-| Türkçe çeviri (ücretsiz MyMemory, önbellekli, günlük sınırlı) | Yazıldı; önbellek/sınır mantığı test edildi, gerçek servisle denenmedi |
-| Arayüz sayfaları (Ana sayfa, Kütüphane, Sunucular, Mod Kütüphanesi, Ayarlar) | Çalışır |
-| Marka (TankClient), ikon, veri klasörü, eski TANKmc-Data taşıması | Yazıldı; taşıma mantığı test edildi |
-| Microsoft girişi | Client ID tanımlı; gerçek hesapla test edilmedi, Minecraft servisleri için Mojang uygulama onayı gerekir |
-| Vanilla başlatma (1.8.9+; resmî manifest, kütüphane/asset indirme, SHA1 doğrulama, Mojang Java) | Yazıldı; argüman mantığı test edildi, gerçek oyunla denenmedi |
-| Fabric ve Quilt başlatma (resmî meta API, modlar profil klasöründen yüklenir) | Yazıldı; birleştirme mantığı test edildi, gerçek oyunla denenmedi |
-| Ayarlar (RAM, çözünürlük, tam ekran, Java, oyun klasörü, küçült, otomatik güncelleme) | Kalıcı ve uygulanır; Windows ile başlat yalnızca kurulumlu sürümde (portable'da kapalı gösterilir) |
-| Sunucular (ekle/düzenle/sil, favori, arama, detay, canlı durum, katıl) | Durum ve oyuncu sayısı sunucudan okunur; gerçek sunucuyla denenmedi |
-| Mod Kütüphanesi (Modrinth: arama, kategori, uyumluluk, bağımlılıklar, etkinleştir/devre dışı, güncelleme, .mrpack mod paketleri) | Kurulum mantığı sahte API ile test edildi; gerçek Modrinth ile denenmedi |
-| Görüş mesafesi (2–32 chunk, her başlatmada options.txt'ye yazılır) ve Uzak Görüş (LOD) için Distant Horizons'u tek tıkla kurma | Yazıldı; options.txt yazımı test edildi, oyunda ve LOD ile 32 chunk üstü denenmedi |
-| Kütüphane ve profiller, Minecraft haberleri | Yazıldı; arayüz denenmedi |
-| EXE (kurulumlu + portable) ve GitHub Actions | Derleme adımı çalıştı; Release yükleme `gh` ile yapılır |
-| Oyuncu sayfası (gerçek skin görüntüsü, hesap bilgisi, TankClient ile oynanan gerçek süre ve geçmiş) | Yazıldı; arayüz denenmedi |
-| İndirme merkezi (Minecraft, mod ve mod paketi indirmeleri: ilerleme, hız, kalan süre, iptal, geçmiş, hata) | Yazıldı; takip mantığı test edildi, gerçek indirmeyle denenmedi |
-| Otomatik güncelleme (GitHub Releases: sürüm karşılaştırma, SHA-256 doğrulama, indirme merkezinde izleme, kurulumlu ve portable) | Yazıldı; karar mantığı test edildi, gerçek release ile denenmedi; `UPDATE_REPO` tanımlanmalı |
-| Forge (1.13+) ve NeoForge (1.20.2+) başlatma (resmî kurulum programı `--installClient`, sürüm JSON birleştirme) | Yazıldı; kurulum/birleştirme mantığı sahte kurulum programıyla test edildi, **gerçek Forge/NeoForge kurulumu ve oyun denenmedi** |
+| Fabulously Optimized otomatik kurulum ve başlatma (her desteklenen sürüm için) | Yazıldı; kurulum mantığı sahte API ile test edildi, gerçek Modrinth ve oyunla denenmedi |
+| Arayüz (çerçevesiz pencere, alt oyun çubuğu, sağ sütun, tasarım görselleri) | Yazıldı; görsel olarak denenmedi |
+| Microsoft girişi, skin, çevrimdışı hesaplar (Microsoft sahipliği şartlı) | Giriş ve skin gerçek hesapla çalışıyor; çevrimdışı hesaplar denenmedi |
+| Vanilla ve Fabric başlatma, indirme merkezi, yeniden denemeli indirme | Yazıldı; mantık test edildi |
+| Ayarlar (RAM, çözünürlük, görüş mesafesi, Java, klasör, görünüm, güncelleme, Windows ile başlat) | Kalıcı ve uygulanır |
+| Sunucular, Oyuncu sayfası (gerçek oyun süresi), Minecraft haberleri | Yazıldı |
+| Otomatik güncelleme (GitHub Releases, SHA-256 doğrulama) | Yazıldı; gerçek release ile denenmedi |
+| TankClient oyun içi menü/FPS-CPS-zoom modu | Henüz yok (planlandı) |
 
 ## Geliştirme
 
