@@ -3,9 +3,16 @@ interface AppSettings { ramMb: number; resolution: string; fullscreen: boolean; 
 interface PingRes { online: boolean; players?: number; max?: number; version?: string; motd?: string; favicon?: string; latency?: number; error?: string }
 interface SrvEntry { id: string; name: string; address: string; desc: string; fav: boolean }
 interface ModHit { id: string; slug: string; title: string; desc: string; icon: string | null; author: string; downloads: number; follows: number; cats: string[]; loaders: string[]; cover: string | null; updated: string; type: string }
-interface ModProject { id: string; title: string; desc: string; gallery: { url: string; title: string }[]; links: { label: string; url: string }[]; license: string; downloads: number; client: string; server: string; loaders: string[] }
-interface ModRec { projectId: string; versionId: string; title: string; version: string; file: string; icon: string | null; enabled: boolean; dep: boolean }
-interface Inst { id: string; name: string; mc: string; loader: string; mods: ModRec[]; icon?: string | null; forMc?: string; pack?: { projectId: string; versionId: string } }
+interface ProjVersion { id: string; number: string; name: string; type: 'release' | 'beta' | 'alpha'; date: string; downloads: number; changelog: string; mc: string[]; loaders: string[]; hasPack: boolean; deps: { projectId: string; type: string }[] }
+interface ModProject { id: string; slug: string; type: string; title: string; desc: string; body: string; gallery: { url: string; title: string }[]; links: { label: string; url: string }[]; license: string; downloads: number; follows: number; client: string; server: string; loaders: string[]; categories: string[]; gameVersions: string[]; versions: ProjVersion[]; depNames: Record<string, string> }
+type VKind = 'release' | 'snapshot' | 'pre' | 'rc' | 'old'
+interface GameVer { id: string; kind: VKind; time: string }
+interface LoaderVer { id: string; tag: string }
+interface ContentRec { kind: 'shader' | 'resourcepack' | 'datapack'; projectId: string; versionId: string; title: string; version: string; file: string; icon: string | null; world?: string }
+interface ProviderInfo { id: string; name: string; available: boolean; reason?: string }
+interface PackCheck { current: { id: string; number: string }; latest: ModVersion | null; versions: ModVersion[] }
+interface ModRec { projectId: string; versionId: string; title: string; version: string; file: string; icon: string | null; enabled: boolean; dep: boolean; pack?: boolean }
+interface Inst { id: string; name: string; mc: string; loader: string; loaderVersion?: string; ramMb?: number; javaPath?: string; mods: ModRec[]; content?: ContentRec[]; packFiles?: string[]; icon?: string | null; forMc?: string; pack?: { projectId: string; versionId: string } }
 interface PlayStats { totalMs: number; count: number; recent: { start: number; end: number; label: string; version: string }[]; top: { label: string; ms: number } | null }
 interface DlTask { id: string; kind: 'game' | 'mod' | 'pack' | 'update'; title: string; state: 'active' | 'done' | 'error' | 'cancelled'; done: number; total: number; files: number; filesDone: number; speed: number; eta: number | null; startedAt: number; endedAt: number | null; error: string | null }
 interface UpdateState { phase: 'idle' | 'checking' | 'uptodate' | 'available' | 'downloading' | 'ready' | 'error'; current: string; mode: 'portable' | 'installed'; repoSet: boolean; version?: string; notes?: string; prerelease?: boolean; canAuto?: boolean; page?: string; error?: string; file?: string }
@@ -13,14 +20,15 @@ interface NewsItem { title: string; version: string; type: string; text: string;
 interface ModVersion { id: string; number: string; type: 'release' | 'beta' | 'alpha'; date: string; mc: string[]; loaders: string[] }
 interface AccountsState { offline: { id: string; name: string; uuid: string }[]; active: string }
 interface SkinData { dataUrl: string; slim: boolean }
-interface FoInfo { id: string; title: string; desc: string; icon: string | null; cover: string | null; downloads: number; follows: number; versions: string[] }
 interface ModUpdate { projectId: string; from: string; to: string }
 type Rr<T = object> = ({ ok: true } & T) | { ok: false; error: string }
 interface ModsApi {
-  search(o: { query: string; type: string; mc?: string; loader?: string; category?: string; sort?: string; offset?: number }): Promise<Rr<{ total: number; hits: ModHit[] }>>
+  search(o: { query: string; type: string; mc?: string; loader?: string; category?: string; sort?: string; offset?: number; provider?: string }): Promise<Rr<{ total: number; hits: ModHit[] }>>
+  detail(id: string, provider?: string): Promise<Rr<{ project: ModProject }>>
+  categories(kind: string): Promise<Rr<{ categories: string[] }>>
   project(id: string): Promise<Rr<{ project: ModProject }>>
   instances(): Promise<Rr<{ instances: Inst[] }>>
-  create(n: string, mc: string, ld: string): Promise<Rr<{ instance: Inst }>>
+  create(n: string, mc: string, ld: string, lv?: string): Promise<Rr<{ instance: Inst }>>
   remove(id: string): Promise<Rr>
   versions(kind: 'mod' | 'pack', p: string, i?: string): Promise<Rr<{ versions: ModVersion[]; recommended: string | null }>>
   install(i: string, p: string, v?: string): Promise<Rr<{ installed: string[]; instance: Inst }>>
@@ -31,12 +39,12 @@ interface ModsApi {
   installPack(p: string, v?: string): Promise<Rr<{ instance: Inst }>>
   open(u: string): Promise<void>
 }
-interface Window { tank?: { platform: string; fo: { info(): Promise<Rr<{ info: FoInfo }>>; ensure(mc: string): Promise<Rr<{ instance: Inst; created: boolean }>> }; win: { min(): Promise<void>; max(): Promise<void>; close(): Promise<void> }; acc: { list(): Promise<Rr<{ accounts: AccountsState }>>; add(name: string): Promise<Rr<{ accounts: AccountsState }>>; remove(id: string): Promise<Rr<{ accounts: AccountsState }>>; select(id: string): Promise<Rr<{ accounts: AccountsState }>> }; update: { state(): Promise<Rr<{ state: UpdateState }>>; check(): Promise<Rr<{ state: UpdateState }>>; download(): Promise<Rr<{ state: UpdateState }>>; apply(): Promise<Rr>; notes(): Promise<Rr>; onState(cb: (s: UpdateState) => void): () => void }; downloads: { list(): Promise<Rr<{ tasks: DlTask[] }>>; cancel(id: string): Promise<Rr<{ cancelled: boolean }>>; clear(): Promise<Rr>; onUpdate(cb: (t: DlTask[]) => void): () => void }; stats: { get(): Promise<Rr<{ stats: PlayStats }>> }; news: { get(): Promise<Rr<{ news: NewsItem[] }>> }; mods: ModsApi; servers: {
+interface Window { tank?: { platform: string; loaders: { games(k: string): Promise<Rr<{ games: string[] }>>; versions(k: string, mc: string): Promise<Rr<{ versions: LoaderVer[] }>> }; prof: { update(id: string, patch: { name?: string; ramMb?: number | null; javaPath?: string; loaderVersion?: string }): Promise<Rr<{ instance: Inst }>>; duplicate(id: string): Promise<Rr<{ instance: Inst }>>; worlds(id: string): Promise<Rr<{ worlds: string[] }>>; exportTo(id: string, saves: boolean): Promise<Rr<{ canceled: boolean; files?: number; bytes?: number }>>; importFrom(): Promise<Rr<{ canceled: boolean; instance?: Inst }>> }; cont: { install(i: string, k: string, p: string, v?: string, w?: string): Promise<Rr<{ instance: Inst; warnings: string[] }>>; remove(i: string, k: string, p: string, w?: string): Promise<Rr<{ instance: Inst }>>; check(i: string): Promise<Rr<{ updates: { kind: string; projectId: string; world?: string; from: string; to: string }[]; failed: number }>>; update(i: string, k: string, p: string, w?: string): Promise<Rr<{ instance: Inst }>> }; pack: { check(i: string): Promise<Rr<PackCheck>>; update(i: string, v?: string): Promise<Rr<{ instance: Inst; updated: boolean }>>; identify(i: string): Promise<Rr<{ instance: Inst }>> }; prov: { list(): Promise<Rr<{ providers: ProviderInfo[] }>> }; win: { min(): Promise<void>; max(): Promise<void>; close(): Promise<void> }; acc: { list(): Promise<Rr<{ accounts: AccountsState }>>; add(name: string): Promise<Rr<{ accounts: AccountsState }>>; remove(id: string): Promise<Rr<{ accounts: AccountsState }>>; select(id: string): Promise<Rr<{ accounts: AccountsState }>> }; update: { state(): Promise<Rr<{ state: UpdateState }>>; check(): Promise<Rr<{ state: UpdateState }>>; download(): Promise<Rr<{ state: UpdateState }>>; apply(): Promise<Rr>; notes(): Promise<Rr>; onState(cb: (s: UpdateState) => void): () => void }; downloads: { list(): Promise<Rr<{ tasks: DlTask[] }>>; cancel(id: string): Promise<Rr<{ cancelled: boolean }>>; clear(): Promise<Rr>; onUpdate(cb: (t: DlTask[]) => void): () => void }; stats: { get(): Promise<Rr<{ stats: PlayStats }>> }; news: { get(): Promise<Rr<{ news: NewsItem[] }>> }; mods: ModsApi; servers: {
   list(): Promise<SrvEntry[]>; save(l: SrvEntry[]): Promise<SrvEntry[]>; ping(address: string): Promise<PingRes> }; settings: {
   get(): Promise<{ settings: AppSettings; maxRamMb: number; defaultGameDir: string }>
   set(s: AppSettings): Promise<AppSettings>
   pick(kind: 'java' | 'folder'): Promise<string | null> }; game: {
-  versions(): Promise<{ ok: true; versions: string[] } | { ok: false; error: string }>
+  versions(): Promise<{ ok: true; versions: GameVer[] } | { ok: false; error: string }>
   play(id: string, address?: string, profileId?: string): Promise<{ ok: boolean; error?: string }>
   onProgress(cb: (p: { text: string; pct: number }) => void): () => void
   onState(cb: (s: { state: string; message?: string }) => void): () => void }; auth: {

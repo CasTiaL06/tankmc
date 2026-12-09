@@ -11,18 +11,19 @@ export function mavenPath(name: string): string {
   if (name.includes('..') || ![g, a, v].every(x => x && SEG.test(x)) || (cl && !SEG.test(cl)) || !/^[a-z]{2,5}$/.test(ext)) throw new Error('Geçersiz kütüphane adı: ' + name)
   return `${g.replace(/\./g, '/')}/${a}/${v}/${a}-${v}${cl ? '-' + cl : ''}.${ext}`
 }
-export async function pickLoader(kind: Loader, mc: string, io: IO): Promise<string> {
+export async function pickLoader(kind: Loader, mc: string, io: IO, wanted?: string): Promise<string> {
   const list = await io.getJson(`${META[kind]}/versions/loader/${encodeURIComponent(mc)}`)
   const ok = (Array.isArray(list) ? list : []).map(e => e?.loader).filter(l => l && typeof l.version === 'string' && SEG.test(l.version))
-  const v = ok.find(l => (kind === 'fabric' ? l.stable === true : !/alpha|beta|pre|rc/i.test(l.version))) ?? ok[0]
+  const v = wanted ? ok.find(l => l.version === wanted) : ok.find(l => (kind === 'fabric' ? l.stable === true : !/alpha|beta|pre|rc/i.test(l.version))) ?? ok[0]
+  if (!v && wanted) throw new Error(`${kind === 'fabric' ? 'Fabric' : 'Quilt'} ${wanted} sürümü Minecraft ${mc} için bulunamadı`)
   if (!v) throw new Error(`${kind === 'fabric' ? 'Fabric' : 'Quilt'}, Minecraft ${mc} için desteklenmiyor`)
   return v.version as string
 }
 const key = (n: string) => { const p = n.split(':'); return p.slice(0, 2).join(':') + (p[3] ? ':' + p[3] : '') }
 
 // Vanilla sürüm JSON'unu loader profiliyle birleştirir: loader kütüphaneleri önce gelir, aynı kütüphanenin Mojang kopyası atılır.
-export async function applyLoader(kind: Loader, mc: string, vj: any, io: IO): Promise<any> {
-  const lv = await pickLoader(kind, mc, io)
+export async function applyLoader(kind: Loader, mc: string, vj: any, io: IO, wanted?: string): Promise<any> {
+  const lv = await pickLoader(kind, mc, io, wanted)
   const lj = await io.getJson(`${META[kind]}/versions/loader/${encodeURIComponent(mc)}/${encodeURIComponent(lv)}/profile/json`)
   if (!lj || lj.inheritsFrom !== mc || !/^[\w.$]+$/.test(String(lj.mainClass)) || !Array.isArray(lj.libraries)) throw new Error('Loader profili geçersiz')
   if (!vj.arguments) throw new Error('Bu Minecraft sürümü loader ile başlatılamıyor')

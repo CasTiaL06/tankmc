@@ -3,12 +3,12 @@ import zlib from 'zlib'
 export interface ZipEntry { name: string; dir: boolean; read(): Buffer }
 const MAX = 200_000_000
 // Küçük, bağımlılıksız zip okuyucu (.mrpack için). Zip64 ve şifreli zip desteklenmez.
-export function readZip(buf: Buffer): ZipEntry[] {
+export function readZip(buf: Buffer, maxEntries = 5000): ZipEntry[] {
   let e = buf.length - 22
   while (e >= 0 && buf.readUInt32LE(e) !== 0x06054b50) e--
   if (e < 0) throw new Error('Geçerli bir zip dosyası değil')
   const n = buf.readUInt16LE(e + 10); let p = buf.readUInt32LE(e + 16)
-  if (n > 5000) throw new Error('Zip çok fazla dosya içeriyor')
+  if (n > maxEntries) throw new Error('Zip çok fazla dosya içeriyor')
   const out: ZipEntry[] = []
   for (let i = 0; i < n; i++) {
     if (p + 46 > buf.length || buf.readUInt32LE(p) !== 0x02014b50) throw new Error('Zip bozuk')

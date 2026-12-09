@@ -6,18 +6,20 @@ Modern, ücretsiz ve açık kaynak bir **Minecraft Java Edition** launcher'ı. E
 
 ## Durum
 
-TankClient, **Fabulously Optimized** (FO) odaklıdır: Ana sayfada bir Minecraft sürümü seçilince o sürümün FO paketi Modrinth'ten otomatik kurulur ve onunla girilir. FO'nun olmadığı sürümlerde (veya FO kapatılınca) Vanilla başlatılır.
+TankClient; Vanilla, modlu (Fabric, Quilt, Forge, NeoForge) ve hazır mod paketiyle oynatan, bağımsız profiller yöneten bir Minecraft Java launcher'ıdır. Fabulously Optimized özel bir konumda değildir: diğer mod paketleri gibi Mod Kütüphanesi'nden kurulur.
 
 | Alan | Durum |
 |---|---|
-| Fabulously Optimized otomatik kurulum ve başlatma (her desteklenen sürüm için) | Yazıldı; kurulum mantığı sahte API ile test edildi, gerçek Modrinth ve oyunla denenmedi |
-| Arayüz (çerçevesiz pencere, alt oyun çubuğu, sağ sütun, tasarım görselleri) | Yazıldı; görsel olarak denenmedi |
+| Minecraft sürümleri (Mojang manifestinden dinamik: kararlı, snapshot, ön sürüm, sürüm adayı, eski; tür süzgeci) | Yazıldı; sınıflandırma ve eski varlık düzeni test edildi, gerçek oyunla denenmedi |
+| Yükleyiciler: Vanilla, Fabric, Quilt, Forge (1.13+), NeoForge (1.20.2+); yalnızca gerçekten desteklenen sürümler ve yükleyici sürümü seçimi | Yazıldı; sürüm listeleri ve seçim mantığı test edildi, Forge/NeoForge kurulumu gerçek kurulum programıyla denenmedi |
+| Profiller (oluştur, düzenle: ad/RAM/Java/yükleyici sürümü, çoğalt, sil, dışa/içe aktar) | Yazıldı; dosya işlemleri gerçek dosya sistemiyle test edildi |
+| Mod Kütüphanesi: Modrinth'ten mod, mod paketi, shader, kaynak paketi, veri paketi (arama, süzgeçler, sıralama, ayrıntı, tüm sürümler, değişiklik notu, bağımlılık, sürüm seçerek kurulum) | Yazıldı; sahte API ile test edildi, gerçek Modrinth ve arayüz denenmedi |
+| Kurulu içerik yönetimi (mod etkinleştir/devre dışı/güncelle/kaldır, shader-kaynak-veri paketi kaldır/güncelle, paket güncelleme, paket modlarını tanıma, çakışma denetimi) | Yazıldı; sahte API ile test edildi |
+| İçerik kaynakları mimarisi (Modrinth çalışır; CurseForge API anahtarı gerektirdiği için kullanılamaz olarak işaretli, sahte entegrasyon yok) | Yazıldı |
 | Microsoft girişi, skin, çevrimdışı hesaplar (Microsoft sahipliği şartlı) | Giriş ve skin gerçek hesapla çalışıyor; çevrimdışı hesaplar denenmedi |
-| Vanilla ve Fabric başlatma, indirme merkezi, yeniden denemeli indirme | Yazıldı; mantık test edildi |
-| Ayarlar (RAM, çözünürlük, görüş mesafesi, Java, klasör, görünüm, güncelleme, Windows ile başlat) | Kalıcı ve uygulanır |
-| Sunucular, Oyuncu sayfası (gerçek oyun süresi), Minecraft haberleri | Yazıldı |
-| Otomatik güncelleme (GitHub Releases, SHA-256 doğrulama) | Yazıldı; gerçek release ile denenmedi |
-| TankClient oyun içi menü/FPS-CPS-zoom modu | Henüz yok (planlandı) |
+| Başlatma, indirme merkezi (yeniden denemeli indirme, iptal), Java yönetimi | Yazıldı; mantık gerçek yerel HTTP sunucusuyla test edildi |
+| Ayarlar, Sunucular, Oyuncu sayfası, haberler, otomatik güncelleme (GitHub Releases), kurulumlu + portable EXE | Yazıldı / çalışıyor (güncelleme gerçek release ile denenmedi) |
+| TankClient Core (oyun içi HUD, zoom, freelook, oyun içi menü) | Henüz yok (Aşama 4) |
 
 ## Geliştirme
 

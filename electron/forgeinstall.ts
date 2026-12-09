@@ -1,5 +1,6 @@
 import fs from 'fs'
 import path from 'path'
+import { forgeList, FORGE_META } from './loaderinfo'
 
 export type FLoader = 'forge' | 'neoforge'
 export interface FIO {
@@ -16,9 +17,10 @@ const mc = (v: string) => { const m = /^1\.(\d+)(?:\.(\d+))?$/.exec(v); return m
 
 // NeoForge sürümü Minecraft sürümüne bağlıdır: 1.21.4 -> 21.4.x, 1.21 -> 21.0.x (1.20.2 ve sonrası)
 export function neoPrefix(v: string): string | null { const p = mc(v); return !p || p.minor < 20 || (p.minor === 20 && p.patch < 2) ? null : `${p.minor}.${p.patch}.` }
-export function pickNeo(v: string, xml: string): string {
+export function pickNeo(v: string, xml: string, wanted?: string): string {
   const pre = neoPrefix(v); if (!pre) throw new Error(`NeoForge, Minecraft ${v} için desteklenmiyor (1.20.2 ve sonrası gerekir)`)
   const all = [...xml.matchAll(/<version>([^<]+)<\/version>/g)].map(m => m[1]).filter(x => x.startsWith(pre) && /^\d+\.\d+\.\d+(-beta)?$/.test(x))
+  if (wanted) { if (!all.includes(wanted)) throw new Error(`NeoForge ${wanted} sürümü Minecraft ${v} için bulunamadı`); return wanted }
   const stable = all.filter(x => !x.endsWith('-beta')), pool = stable.length ? stable : all, n = (x: string) => +x.split('-')[0].split('.')[2]
   if (!pool.length) throw new Error(`NeoForge, Minecraft ${v} için bulunamadı`)
   return pool.sort((a, b) => n(b) - n(a))[0]
@@ -50,9 +52,16 @@ function findChild(R: string, v: string, token: string): { id: string; json: any
 }
 
 // Resmî kurulum programını (--installClient) çalıştırır; sonuç sürüm JSON'u okunur ve birleştirilir. Aynı sürüm tekrar kurulmaz.
-export async function installLoader(kind: FLoader, v: string, R: string, vj: any, io: FIO, logFile: string): Promise<any> {
+export async function installLoader(kind: FLoader, v: string, R: string, vj: any, io: FIO, logFile: string, wanted?: string): Promise<any> {
   io.step(`${NAME[kind]} sürümü seçiliyor…`)
-  const ver = kind === 'forge' ? pickForge(v, await io.getJson(PROMOS)) : pickNeo(v, await io.getText(NEO_META))
+  let ver: string
+  if (kind === 'forge') {
+    if (wanted) {
+      const m = mc(v); if (!m || m.minor < 13) throw new Error(`Forge, Minecraft ${v} için desteklenmiyor (şimdilik 1.13 ve sonrası)`)
+      if (!forgeList(await io.getText(FORGE_META), v).includes(wanted)) throw new Error(`Forge ${wanted} sürümü Minecraft ${v} için bulunamadı`)
+      ver = `${v}-${wanted}`
+    } else ver = pickForge(v, await io.getJson(PROMOS))
+  } else ver = pickNeo(v, await io.getText(NEO_META), wanted)
   const token = kind === 'forge' ? ver.slice(v.length + 1) : ver
   const marker = path.join(R, 'versions', `.tankclient-${kind}-${ver}.json`)
   const have = readJson(marker)?.id as string | undefined

@@ -15,6 +15,10 @@ import { Downloads } from './downloads'
 import * as up from './updater'
 import * as gameopts from './gameopts'
 import * as accounts from './accounts'
+import * as ct from './content'
+import * as pp from './profilepack'
+import * as li from './loaderinfo'
+import { PROVIDERS, providerFor, ContentProvider } from './provider'
 import * as tr from './translate'
 import { UPDATE_REPO } from './config'
 import { readBody } from './fetchbytes'
@@ -55,20 +59,21 @@ ipcMain.handle('auth:logout', () => auth.logout())
 ipcMain.handle('game:versions', async () => { try { return { ok: true, versions: await game.listVersions() } } catch (e) { return { ok: false, error: 'Sürüm listesi alınamadı: ' + (e as Error).message } } })
 ipcMain.handle('game:play', (_e, id: unknown, address: unknown, profileId: unknown) => {
   if (game.busy()) return { ok: false, error: 'Oyun zaten hazırlanıyor veya çalışıyor.' }
-  let version = id, profileDir: string | undefined, loader: string | undefined, profileName: string | undefined
+  let version = id, profileDir: string | undefined, loader: string | undefined, loaderVersion: string | undefined, profileName: string | undefined
+  let cfg = settings.sanitize(settings.load(data.dir), maxRam())
   if (profileId != null) {
     const p = typeof profileId === 'string' ? mi.loadAll(mctx()).find(x => x.id === profileId) : undefined
     if (!p) return { ok: false, error: 'Profil bulunamadı.' }
-    if (!['vanilla', 'fabric', 'quilt', 'forge', 'neoforge'].includes(p.loader)) return { ok: false, error: `${p.loader} ile oyun başlatma henüz desteklenmiyor (sonraki aşama).` }
-    version = p.mc; loader = p.loader; profileName = p.name; profileDir = mi.profileDir(mctx(), p.id) // profil kendi klasöründe (dünyalar, ayarlar) çalışır
+    if (!['vanilla', 'fabric', 'quilt', 'forge', 'neoforge'].includes(p.loader)) return { ok: false, error: `${p.loader} ile oyun başlatma desteklenmiyor.` }
+    version = p.mc; loader = p.loader; loaderVersion = p.loaderVersion; profileName = p.name; profileDir = mi.profileDir(mctx(), p.id) // profil kendi klasöründe (dünyalar, ayarlar) çalışır
+    cfg = { ...cfg, ramMb: p.ramMb ? Math.min(p.ramMb, maxRam()) : cfg.ramMb, ...(p.javaPath ? { javaAuto: false, javaPath: p.javaPath } : {}) } // profile özel RAM ve Java ayarı genel ayarın yerine geçer
   }
-  if (typeof version !== 'string' || !/^[\w.\-]{1,40}$/.test(version)) return { ok: false, error: 'Geçersiz sürüm.' }
+  if (typeof version !== 'string' || !/^[\w.\- ]{1,60}$/.test(version)) return { ok: false, error: 'Geçersiz sürüm.' }
   let join: { host: string; port: number | null } | undefined
   if (address != null) {
     join = typeof address === 'string' ? servers.parseAddress(address) ?? undefined : undefined
     if (!join) return { ok: false, error: 'Geçersiz sunucu adresi.' }
   }
-  const cfg = settings.sanitize(settings.load(data.dir), maxRam())
   // Görüş mesafesi (0 = oyunun kendi ayarı): her başlatmada oyun klasöründeki options.txt'ye yazılır
   if (cfg.renderDistance > 0) { try { gameopts.applyOptions(profileDir ?? (cfg.gameDir || path.join(data.dir, 'minecraft')), { renderDistance: String(cfg.renderDistance) }) } catch { /* yazılamadı: oyun yine başlar */ } }
   const acc = accounts.load(data.dir), offAcc = acc.active === 'ms' ? undefined : acc.offline.find(o => o.id === acc.active), off = offAcc ? { name: offAcc.name, uuid: offAcc.uuid } : undefined
@@ -82,7 +87,7 @@ ipcMain.handle('game:play', (_e, id: unknown, address: unknown, profileId: unkno
     if ((st === 'exited' || st === 'error') && started) { stats.record(data.dir, { start: started, end: Date.now(), label, version }); started = 0 }
     if (st === 'running' && cfg.minimizeOnLaunch) win.minimize()
     if ((st === 'exited' || st === 'error') && win.isMinimized()) { win.restore(); win.focus() }
-  }, cfg, join, profileDir, loader, t, off)
+  }, cfg, join, profileDir, loader, t, off, loaderVersion)
   return { ok: true }
 })
 
@@ -107,7 +112,7 @@ ipcMain.handle('servers:ping', async (_e, address: unknown) => {
 })
 // Mod kütüphanesi (Modrinth). Ağ ve dosya işlemleri yalnızca ana süreçte yapılır; renderer'a ham erişim verilmez.
 const h = (ch: string, fn: (...a: any[]) => unknown) => ipcMain.handle(ch, async (_e, ...a) => { try { return { ok: true, ...(await fn(...a) as object) } } catch (e) { return { ok: false, error: (e as Error).message } } })
-const mctx = () => ({ root: data.dir, api: { getJson: mr.getJson, getBytes: (u: string) => mr.getBytes(u) } })
+const mctx = () => ({ root: data.dir, api: { getJson: mr.getJson, postJson: mr.postJson, getBytes: (u: string) => mr.getBytes(u) } })
 // Açıklama çevirisi: ücretsiz MyMemory servisi, önbellekli ve günlük sınırlı; olmazsa özgün metin gösterilir
 const decode = (s: string) => s.replace(/&#39;|&apos;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&')
 const trn = tr.createTranslator(data.dir, async text => {
@@ -124,7 +129,7 @@ const trList = async <T extends { desc: string }>(items: T[]) => { if (!trOn() |
 const withTask = async (kind: 'mod' | 'pack', title: string, run: (c: mi.Ctx) => Promise<any>, name: (r: any) => string) => {
   const t = dl.start(kind, title)
   try {
-    const r = await run({ root: data.dir, api: { getJson: mr.getJson, getBytes: async (u: string, size?: number) => {
+    const r = await run({ root: data.dir, api: { getJson: mr.getJson, postJson: mr.postJson, getBytes: async (u: string, size?: number) => {
       t.expect(size ?? 0, 1); const b = await mr.getBytes(u, 300_000_000, { signal: t.signal, onBytes: n => t.bytes(n) }); t.fileDone(); return b } } })
     t.finish(name(r)); return r
   } catch (e) { t.fail(t.cancelled ? 'İptal edildi' : (e as Error).message); throw e }
@@ -181,16 +186,48 @@ h('update:notes', () => { if (ust.page && ust.page.startsWith(`https://github.co
 h('downloads:list', () => ({ tasks: dl.list() }))
 h('downloads:cancel', (id: unknown) => ({ cancelled: dl.cancel(String(id)) }))
 h('downloads:clear', () => { dl.clear(); return {} })
-// Fabulously Optimized: sürüm seçince o sürümün paketi otomatik kurulur
-let foCache: { at: number; v: any } | null = null
-h('fo:info', async () => { if (!foCache || Date.now() - foCache.at > 600_000) { const v = await mi.foInfo(mctx()); await trList([v]); foCache = { at: Date.now(), v } } return { info: foCache.v } })
-h('fo:ensure', (mc: unknown) => withTask('pack', `Fabulously Optimized ${String(mc).slice(0, 12)} kuruluyor…`, c => mi.ensureFo(c, String(mc)), r => `Fabulously Optimized ${r.instance.mc}`))
+// ---- İçerik kaynakları, profil yönetimi, yükleyici bilgisi, içerik (shader/kaynak/veri paketi) ve paket güncelleme ----
+const PROV: Record<string, ContentProvider> = { modrinth: { search: o => mr.search(o), detail: id => mr.projectDetail(id) } }
+h('prov:list', () => ({ providers: PROVIDERS }))
+h('mods:detail', async (id: unknown, provider: unknown) => { const r = await providerFor(provider, PROV).detail(String(id)); await trList([r.project]); return r })
+const cats = new Map<string, { at: number; v: string[] }>()
+h('mods:categories', async (kind: unknown) => { const k = String(kind); const c = cats.get(k); if (c && Date.now() - c.at < 3600_000) return { categories: c.v }; const v = await mr.categories(k); cats.set(k, { at: Date.now(), v }); return { categories: v } })
+const LH = new Set(['meta.fabricmc.net', 'meta.quiltmc.org', 'files.minecraftforge.net', 'maven.minecraftforge.net', 'maven.neoforged.net'])
+const lget = async (u: string) => { const x = new URL(u); if (x.protocol !== 'https:' || !LH.has(x.hostname)) throw new Error('İzin verilmeyen adres'); const r = await fetch(u, { headers: { 'User-Agent': mr.UA }, signal: AbortSignal.timeout(15000) }); if (!r.ok) throw new Error(`Yükleyici bilgisi alınamadı (${r.status})`); return r }
+const lio = { getJson: async (u: string) => (await lget(u)).json(), getText: async (u: string) => (await lget(u)).text() }
+const lk = (k: unknown) => { if (k !== 'fabric' && k !== 'quilt' && k !== 'forge' && k !== 'neoforge') throw new Error('Geçersiz yükleyici'); return k }
+const gcache = new Map<string, { at: number; v: string[] }>()
+h('loaders:games', async (k: unknown) => { const kind = lk(k), c = gcache.get(kind); if (c && Date.now() - c.at < 600_000) return { games: c.v }; const v = await li.supportedGames(kind, lio); gcache.set(kind, { at: Date.now(), v }); return { games: v } })
+h('loaders:versions', async (k: unknown, mc: unknown) => ({ versions: await li.loaderVersions(lk(k), String(mc), lio) }))
+h('prof:update', (id: unknown, patch: unknown) => mi.updateInstance(mctx(), String(id), (patch && typeof patch === 'object' ? patch : {}) as any))
+h('prof:duplicate', (id: unknown) => mi.duplicateInstance(mctx(), String(id)))
+h('prof:worlds', (id: unknown) => ({ worlds: ct.listWorlds(mctx(), String(id)) }))
+h('prof:export', async (id: unknown, withSaves: unknown) => {
+  const i = mi.loadAll(mctx()).find(x => x.id === id); if (!i) throw new Error('Profil bulunamadı')
+  const r = await dialog.showSaveDialog(win, { defaultPath: `${i.name.replace(/[^\w.\- ]+/g, '_')}.zip`, filters: [{ name: 'TankClient profili', extensions: ['zip'] }] })
+  if (r.canceled || !r.filePath) return { canceled: true }
+  return { canceled: false, ...(await pp.exportProfile(mctx(), i.id, r.filePath, withSaves === true)) }
+})
+h('prof:import', async () => {
+  const r = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: [{ name: 'TankClient profili', extensions: ['zip'] }] })
+  if (r.canceled || !r.filePaths[0]) return { canceled: true }
+  const x = await pp.importProfile(mctx(), r.filePaths[0]); return { canceled: false, instance: x.instance }
+})
+const ck = (k: unknown) => { if (k !== 'shader' && k !== 'resourcepack' && k !== 'datapack') throw new Error('Geçersiz içerik türü'); return k }
+const w = (x: unknown) => (x == null || x === '' ? undefined : String(x))
+h('cont:install', (i: unknown, k: unknown, p: unknown, v: unknown, wd: unknown) => withTask('mod', 'İçerik kuruluyor…', c => ct.installContent(c, String(i), ck(k), String(p), w(v), w(wd)), () => 'İçerik kuruldu'))
+h('cont:remove', (i: unknown, k: unknown, p: unknown, wd: unknown) => ct.removeContent(mctx(), String(i), ck(k), String(p), w(wd)))
+h('cont:check', (i: unknown) => ct.checkContentUpdates(mctx(), String(i)))
+h('cont:update', (i: unknown, k: unknown, p: unknown, wd: unknown) => withTask('mod', 'İçerik güncelleniyor…', c => ct.updateContent(c, String(i), ck(k), String(p), w(wd)), () => 'İçerik güncellendi'))
+h('pack:check', (i: unknown) => mi.packCheck(mctx(), String(i)))
+h('pack:update', (i: unknown, v: unknown) => withTask('pack', 'Paket güncelleniyor…', c => mi.updatePack(c, String(i), w(v)), r => `Paket güncellendi: ${r.instance.name}`))
+h('pack:identify', (i: unknown) => mi.identifyMods(mctx(), String(i)))
 h('stats:get', () => ({ stats: stats.summarize(stats.loadSessions(data.dir)) }))
 h('news:get', async () => { const items = (await news.latest()).map(x => ({ ...x, desc: x.text })); await trList(items); return { news: items.map(({ desc, ...x }) => ({ ...x, text: desc })) } })
-h('mods:search', async (o: unknown) => { const r = await mr.search(o as any); await trList(r.hits); return r })
+h('mods:search', async (o: unknown) => { const r = await providerFor((o as { provider?: unknown })?.provider, PROV).search(o as any); await trList(r.hits); return r })
 h('mods:project', async (id: unknown) => { const r = await mr.project(String(id)); await trList([r.project]); return r })
 h('mods:instances', () => ({ instances: mi.loadAll(mctx()) }))
-h('mods:create', (n: unknown, mc: unknown, ld: unknown) => mi.createInstance(mctx(), String(n), String(mc), String(ld)))
+h('mods:create', (n: unknown, mc: unknown, ld: unknown, lv: unknown) => mi.createInstance(mctx(), String(n), String(mc), String(ld), lv ? String(lv) : undefined))
 h('mods:delete', (id: unknown) => mi.deleteInstance(mctx(), String(id)))
 h('mods:versions', (k: unknown, p: unknown, i: unknown) => mi.listVersions(mctx(), k === 'pack' ? 'pack' : 'mod', String(p), i == null ? undefined : String(i)))
 h('mods:install', (i: unknown, p: unknown, v: unknown) => withTask('mod', 'Mod kuruluyor…', c => mi.installMod(c, String(i), String(p), v == null ? undefined : String(v)), r => `Mod: ${r.installed.join(', ') || 'zaten kurulu'}`))

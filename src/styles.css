@@ -281,3 +281,20 @@ body.gaming .dock,body.gaming .top,body.gaming .stats,body.gaming .upd{backdrop-
 .card.fo{display:grid;grid-template-columns:minmax(220px,1fr) 1.4fr}.card.fo .cv{height:100%;min-height:150px}.card.fo .cv::after{background:linear-gradient(90deg,transparent 60%,var(--s1))}
 .card.fo .cb{margin-top:0;padding:18px 20px}
 @media (max-width:900px){.card.fo{grid-template-columns:1fr}.card.fo .cv{height:150px}}
+
+/* ===== İçerik kütüphanesi, profil yönetimi ve ayrıntı paneli ===== */
+.btn.sm{padding:6px 9px;font-size:11px;min-width:0;letter-spacing:.3px}
+.pc .meta>.acts2{display:flex;gap:6px;flex-wrap:wrap}.pc .meta>.acts2 .btn{flex:1}
+.tabs{flex-wrap:wrap}
+.dr.wide{width:540px}
+.dr h5,.inst h5{margin:0 0 6px;font-size:11px;letter-spacing:2px;text-transform:uppercase;color:var(--mu)}
+.inst{display:flex;flex-direction:column;gap:8px;padding:14px;border-radius:14px;border:1px solid rgba(255,106,26,.4);background:linear-gradient(160deg,rgba(255,106,26,.08),var(--s1))}
+.inst .st{margin:0}
+.md{font-size:13px;color:#cfd1d6}.md p{margin:0 0 8px}.md h4{margin:12px 0 6px}.md .li{margin:2px 0 2px 6px}.md code{padding:1px 5px;border-radius:5px;background:var(--s3);font-size:12px}.md pre{padding:10px;border-radius:10px;background:var(--s3);overflow:auto;font-size:12px}
+.ver{border:1px solid var(--ln);border-radius:12px;margin-bottom:6px;background:var(--s1)}
+.ver summary{cursor:pointer;display:flex;gap:10px;align-items:center;padding:9px 12px;flex-wrap:wrap}.ver summary::-webkit-details-marker{display:none}
+.ver[open]{border-color:rgba(255,106,26,.5)}.vb{padding:4px 12px 12px;display:flex;flex-direction:column;gap:8px}
+.vt{font-size:11px;padding:2px 8px;border-radius:99px;background:var(--s3)}.vt.beta{color:#ffd24a}.vt.alpha{color:#ff6b6b}.vt.release{color:var(--ok)}
+.okb{font-style:normal;font-size:11px;color:var(--ok);margin-left:auto}
+.deps{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:12px}.dep{padding:2px 9px;border-radius:99px;background:var(--s3)}.dep.required{border:1px solid rgba(255,106,26,.5)}.dep.incompatible{border:1px solid #c0392b;color:#ff8a80}
+@media (max-width:900px){.dr.wide{width:100vw}}

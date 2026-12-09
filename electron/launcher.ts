@@ -9,6 +9,7 @@ import type { Handle } from './downloads'
 import { downloadFile } from './fetchfile'
 import { applyLoader } from './loaders'
 import { installLoader } from './forgeinstall'
+import { mapManifest, legacyAssetPlan, GameVer } from './versions'
 import type { Settings } from './settings'
 
 type Emit = (ch: 'game:progress' | 'game:state', p: unknown) => void
@@ -34,11 +35,8 @@ async function pool<T>(items: T[], n: number, fn: (t: T) => Promise<void>, tick:
 const getText = async (u: string): Promise<string> => { const r = await fetch(u); if (!r.ok) throw new Error(`İndirme hatası (${r.status}): ${u}`); return r.text() }
 const manifest = async () => (mf ??= await getJson(MANIFEST))
 
-// 1.8.9 ve sonrası resmî sürümler (yeniden eskiye)
-export async function listVersions(): Promise<string[]> {
-  const rel = (await manifest()).versions.filter((v: any) => v.type === 'release'), i = rel.findIndex((v: any) => v.id === '1.8.9')
-  return (i < 0 ? rel : rel.slice(0, i + 1)).map((v: any) => v.id as string)
-}
+// Resmî manifestteki tüm sürümler (kararlı, snapshot, ön sürüm, sürüm adayı, eski). Yeni sürümler uygulama güncellemesi gerekmeden listeye yansır.
+export async function listVersions(): Promise<GameVer[]> { return mapManifest(await manifest()) }
 
 // Mojang'ın resmî (ücretsiz) Java çalışma ortamı. Şimdilik 64-bit Windows.
 async function ensureJava(component: string, step: (t: string, p: number) => void, t?: Handle): Promise<string> {
@@ -54,7 +52,7 @@ async function ensureJava(component: string, step: (t: string, p: number) => voi
   fs.writeFileSync(ok, ''); return exe
 }
 
-export async function play(id: string, emit: Emit, cfg: Settings, join?: { host: string; port: number | null }, profileDir?: string, loader?: string, dl?: Handle, offline?: { name: string; uuid: string }) {
+export async function play(id: string, emit: Emit, cfg: Settings, join?: { host: string; port: number | null }, profileDir?: string, loader?: string, dl?: Handle, offline?: { name: string; uuid: string }, loaderVersion?: string) {
   running = true
   rootDir = cfg.gameDir || path.join(app.getPath('userData'), 'minecraft')
   let lastStep = 0 // "12/3400" gibi sayaçlı ilerleme en fazla ~8 kez/sn iletilir; binlerce olay arayüzü donduruyordu
@@ -72,7 +70,7 @@ export async function play(id: string, emit: Emit, cfg: Settings, join?: { host:
     fs.mkdirSync(vdir, { recursive: true }); fs.writeFileSync(path.join(vdir, id + '.json'), JSON.stringify(vj))
     if (loader === 'fabric' || loader === 'quilt') {
       step('Loader hazırlanıyor…', 0.02)
-      vj = await applyLoader(loader, id, vj, { getJson, getText: async u => { const r = await fetch(u); if (!r.ok) throw new Error(`İndirme hatası (${r.status}): ${u}`); return r.text() } })
+      vj = await applyLoader(loader, id, vj, { getJson, getText: async u => { const r = await fetch(u); if (!r.ok) throw new Error(`İndirme hatası (${r.status}): ${u}`); return r.text() } }, loaderVersion)
     }
     let java: string
     if (cfg.javaAuto) java = await ensureJava(vj.javaVersion?.component ?? 'jre-legacy', step, dl)
@@ -92,7 +90,7 @@ export async function play(id: string, emit: Emit, cfg: Settings, join?: { host:
         p.stdout.on('data', b => lg.write(b)); p.stderr.on('data', b => lg.write(b))
         p.on('error', e => { clearTimeout(to); reject(e) }); p.on('exit', c => { clearTimeout(to); lg.end(); resolve(c ?? -1) })
       })
-      vj = await installLoader(loader, id, R, vj, { getJson, getText, download: (u, d, h) => get(u, d, h, dl), run, step: s => step(s, 0.3) }, path.join(app.getPath('userData'), 'logs', `${loader}-install-${Date.now()}.log`))
+      vj = await installLoader(loader, id, R, vj, { getJson, getText, download: (u, d, h) => get(u, d, h, dl), run, step: s => step(s, 0.3) }, path.join(app.getPath('userData'), 'logs', `${loader}-install-${Date.now()}.log`), loaderVersion)
     }
     const jobs: { url: string; dest: string; sha1?: string; size?: number }[] = [], cp: string[] = [], natives: string[] = []
     const jar = path.join(vdir, id + '.jar')
@@ -111,13 +109,19 @@ export async function play(id: string, emit: Emit, cfg: Settings, join?: { host:
     const aidx = path.join(R, 'assets', 'indexes', vj.assetIndex.id + '.json')
     dl?.expect(vj.assetIndex.size ?? 0, 1)
     await get(vj.assetIndex.url, aidx, vj.assetIndex.sha1, dl, vj.assetIndex.size)
-    for (const o of Object.values(JSON.parse(fs.readFileSync(aidx, 'utf8')).objects as Record<string, { hash: string; size?: number }>))
+    const idxJson = JSON.parse(fs.readFileSync(aidx, 'utf8'))
+    for (const o of Object.values(idxJson.objects as Record<string, { hash: string; size?: number }>))
       jobs.push({ url: ASSETS + o.hash.slice(0, 2) + '/' + o.hash, dest: path.join(R, 'assets', 'objects', o.hash.slice(0, 2), o.hash), sha1: o.hash, size: o.size })
     const uniq = [...new Map(jobs.map(j => [j.dest, j])).values()]
     let n = 0
     dl?.expect(uniq.reduce((s, j) => s + (j.size ?? 0), 0), uniq.length)
     await pool(uniq, 12, j => get(j.url, j.dest, j.sha1, dl, j.size), () => step(`Dosyalar indiriliyor ve doğrulanıyor… ${++n}/${uniq.length}`, 0.3 + 0.6 * n / uniq.length))
 
+    const plan = legacyAssetPlan(idxJson) // 1.7.2 ve öncesi: sesler ve kaynaklar eski düzende bulunmalı
+    if (plan.mode) {
+      const base = plan.mode === 'virtual' ? path.join(R, 'assets', 'virtual', 'legacy') : path.join(profileDir ?? R, 'resources')
+      for (const [name, hash] of plan.files) { const dst = safeJoin(base, name); if (fs.existsSync(dst)) continue; fs.mkdirSync(path.dirname(dst), { recursive: true }); fs.copyFileSync(path.join(R, 'assets', 'objects', hash.slice(0, 2), hash), dst) }
+    }
     const nd = path.join(vdir, 'natives'); fs.mkdirSync(nd, { recursive: true })
     for (const j of natives) await new Promise<void>((res, rej) => execFile('tar', ['-xf', j, '-C', nd], e => e ? rej(new Error('Native dosyalar açılamadı: ' + e.message)) : res()))
 

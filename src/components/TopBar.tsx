@@ -3,11 +3,15 @@ import type { Page } from '../lib/nav'
 
 export interface Notice { id: string; text: string; page: Page }
 const I = (d: string) => <svg viewBox="0 0 24 24"><path d={d} /></svg>
-// Özel başlık çubuğu: bildirimler ve pencere denetimleri (pencere çerçevesiz; çubuk sürüklenebilir)
-export default function TopBar({ notices, go }: { notices: Notice[]; go: (p: Page) => void }) {
-  const [open, setOpen] = useState(false), w = window.tank?.win
+// Özel başlık çubuğu: arama, bildirimler ve pencere denetimleri (pencere çerçevesiz; çubuk sürüklenebilir)
+export default function TopBar({ onSearch, notices, go }: { onSearch: (q: string) => void; notices: Notice[]; go: (p: Page) => void }) {
+  const [q, setQ] = useState(''), [open, setOpen] = useState(false), w = window.tank?.win
   return (
     <header className="top">
+      <form className="gs" onSubmit={e => { e.preventDefault(); if (q.trim()) { onSearch(q.trim()); setQ('') } }}>
+        <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7" /><path d="M21 21l-5-5" /></svg>
+        <input value={q} onChange={e => setQ(e.target.value)} placeholder="Mod, shader, paket ara… (Enter)" />
+      </form>
       <span className="sp" />
       <div style={{ position: 'relative' }}>
         <button className="ib" title="Bildirimler" onClick={() => setOpen(o => !o)}>{I('M6 9a6 6 0 1112 0c0 6 2 7 2 7H4s2-1 2-7zM10 20a2 2 0 004 0')}{notices.length > 0 && <i className="dotb" />}</button>
