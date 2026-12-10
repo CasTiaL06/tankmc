@@ -16,6 +16,7 @@ import * as up from './updater'
 import * as gameopts from './gameopts'
 import * as accounts from './accounts'
 import * as ct from './content'
+import * as jd from './javadetect'
 import * as pp from './profilepack'
 import * as li from './loaderinfo'
 import { PROVIDERS, providerFor, ContentProvider } from './provider'
@@ -111,7 +112,7 @@ ipcMain.handle('servers:ping', async (_e, address: unknown) => {
   return a ? ping(a.host, a.port) : { online: false, error: 'Geçersiz adres' }
 })
 // Mod kütüphanesi (Modrinth). Ağ ve dosya işlemleri yalnızca ana süreçte yapılır; renderer'a ham erişim verilmez.
-const h = (ch: string, fn: (...a: any[]) => unknown) => ipcMain.handle(ch, async (_e, ...a) => { try { return { ok: true, ...(await fn(...a) as object) } } catch (e) { return { ok: false, error: (e as Error).message } } })
+const h = (ch: string, fn: (...a: any[]) => unknown) => ipcMain.handle(ch, async (_e, ...a) => { try { return { ok: true, ...(await fn(...a) as object) } } catch (e) { return { ok: false, error: (e as Error).message, kind: (e as { kind?: string }).kind } } })
 const mctx = () => ({ root: data.dir, api: { getJson: mr.getJson, postJson: mr.postJson, getBytes: (u: string) => mr.getBytes(u) } })
 // Açıklama çevirisi: ücretsiz MyMemory servisi, önbellekli ve günlük sınırlı; olmazsa özgün metin gösterilir
 const decode = (s: string) => s.replace(/&#39;|&apos;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&')
@@ -188,8 +189,32 @@ h('downloads:cancel', (id: unknown) => ({ cancelled: dl.cancel(String(id)) }))
 h('downloads:clear', () => { dl.clear(); return {} })
 // ---- İçerik kaynakları, profil yönetimi, yükleyici bilgisi, içerik (shader/kaynak/veri paketi) ve paket güncelleme ----
 const PROV: Record<string, ContentProvider> = { modrinth: { search: o => mr.search(o), detail: id => mr.projectDetail(id) } }
+// ---- Sistem, Java ve kurulu sürümler (hepsi asenkron; arayüzü bloke etmez) ----
+h('sys:info', () => ({ totalMb: Math.round(os.totalmem() / 1048576), freeMb: Math.round(os.freemem() / 1048576), cores: os.cpus().length, maxRamMb: maxRam() }))
+let javaCache: { at: number; v: jd.JavaInfo[] } | null = null
+h('java:detect', async (force: unknown) => {
+  if (!force && javaCache && Date.now() - javaCache.at < 60_000) return { list: javaCache.v }
+  const v = await jd.detect(process.env, [path.join(data.dir, 'minecraft', 'runtime'), path.join(settings.load(data.dir).gameDir || '', 'runtime')].filter(x => path.isAbsolute(x)))
+  javaCache = { at: Date.now(), v }; return { list: v }
+})
+h('java:validate', async (p: unknown) => { const r = await jd.validate(p); if (!r.ok) throw new Error(r.error); return { info: r.info } })
+h('java:required', async (mc: unknown) => ({ req: await game.javaRequirement(String(mc)) }))
+h('game:installed', () => ({ ids: game.installedVersions(settings.load(data.dir).gameDir) }))
 h('prov:list', () => ({ providers: PROVIDERS }))
-h('mods:detail', async (id: unknown, provider: unknown) => { const r = await providerFor(provider, PROV).detail(String(id)); await trList([r.project]); return r })
+h('mods:detail', (id: unknown, provider: unknown) => providerFor(provider, PROV).detail(String(id)))
+h('mods:compat', (pid: unknown, kind: unknown, instId: unknown) => {
+  const i = mi.loadAll(mctx()).find(x => x.id === instId)
+  return mr.compatVersions({ pid: String(pid), kind: String(kind), mc: i?.mc, loader: i?.loader })
+})
+h('mods:changelog', (id: unknown) => mr.versionChangelog(String(id)))
+// Açıklama çevirisi arka planda: yalnızca önbellekte olanlar anında döner, kalanlar çevrilip yazılır; en çok 24 metin
+h('tr:many', async (list: unknown) => {
+  if (!trOn() || !Array.isArray(list)) return { map: {} }
+  const texts = [...new Set(list.filter((x): x is string => typeof x === 'string' && x.length > 0 && x.length < 600))].slice(0, 24)
+  const m = texts.length ? await trn.many(texts) : new Map<string, string>(), map: Record<string, string> = {}
+  for (const t of texts) { const v = m.get(t); if (v && v !== t) map[t] = v }
+  return { map }
+})
 const cats = new Map<string, { at: number; v: string[] }>()
 h('mods:categories', async (kind: unknown) => { const k = String(kind); const c = cats.get(k); if (c && Date.now() - c.at < 3600_000) return { categories: c.v }; const v = await mr.categories(k); cats.set(k, { at: Date.now(), v }); return { categories: v } })
 const LH = new Set(['meta.fabricmc.net', 'meta.quiltmc.org', 'files.minecraftforge.net', 'maven.minecraftforge.net', 'maven.neoforged.net'])
@@ -224,7 +249,7 @@ h('pack:update', (i: unknown, v: unknown) => withTask('pack', 'Paket güncelleni
 h('pack:identify', (i: unknown) => mi.identifyMods(mctx(), String(i)))
 h('stats:get', () => ({ stats: stats.summarize(stats.loadSessions(data.dir)) }))
 h('news:get', async () => { const items = (await news.latest()).map(x => ({ ...x, desc: x.text })); await trList(items); return { news: items.map(({ desc, ...x }) => ({ ...x, text: desc })) } })
-h('mods:search', async (o: unknown) => { const r = await providerFor((o as { provider?: unknown })?.provider, PROV).search(o as any); await trList(r.hits); return r })
+h('mods:search', async (o: unknown) => providerFor((o as { provider?: unknown })?.provider, PROV).search(o as any)) // çeviri sonuçları bekletmez: arayüz ayrıca 'tr:many' ister
 h('mods:project', async (id: unknown) => { const r = await mr.project(String(id)); await trList([r.project]); return r })
 h('mods:instances', () => ({ instances: mi.loadAll(mctx()) }))
 h('mods:create', (n: unknown, mc: unknown, ld: unknown, lv: unknown) => mi.createInstance(mctx(), String(n), String(mc), String(ld), lv ? String(lv) : undefined))

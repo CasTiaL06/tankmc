@@ -35,6 +35,18 @@ async function pool<T>(items: T[], n: number, fn: (t: T) => Promise<void>, tick:
 const getText = async (u: string): Promise<string> => { const r = await fetch(u); if (!r.ok) throw new Error(`İndirme hatası (${r.status}): ${u}`); return r.text() }
 const manifest = async () => (mf ??= await getJson(MANIFEST))
 
+// Bir Minecraft sürümünün istediği Java (Mojang'ın sürüm JSON'undan; bulunamazsa null) ve kurulu sürümler
+const jreq = new Map<string, { major: number; component: string }>()
+export async function javaRequirement(id: string): Promise<{ major: number; component: string } | null> {
+  const c = jreq.get(id); if (c) return c
+  const entry = (await manifest()).versions.find((v: any) => v.id === id); if (!entry) return null
+  const vj = await getJson(entry.url), r = { major: Number(vj.javaVersion?.majorVersion) || 8, component: String(vj.javaVersion?.component ?? 'jre-legacy') }
+  jreq.set(id, r); return r
+}
+export function installedVersions(gameDir: string): string[] {
+  const dir = path.join(gameDir || path.join(app.getPath('userData'), 'minecraft'), 'versions')
+  try { return fs.readdirSync(dir, { withFileTypes: true }).filter(e => e.isDirectory() && fs.existsSync(path.join(dir, e.name, e.name + '.json'))).map(e => e.name) } catch { return [] }
+}
 // Resmî manifestteki tüm sürümler (kararlı, snapshot, ön sürüm, sürüm adayı, eski). Yeni sürümler uygulama güncellemesi gerekmeden listeye yansır.
 export async function listVersions(): Promise<GameVer[]> { return mapManifest(await manifest()) }
 
