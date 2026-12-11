@@ -154,7 +154,7 @@ export function Modal({ onClose, children, width = 520, label, dismiss = true }:
     prev.current = document.activeElement; const first = box.current?.querySelector<HTMLElement>('input,button:not([disabled]),select,[tabindex="0"]'); first?.focus()
     const key = (e: globalThis.KeyboardEvent) => {
       if (e.key === 'Escape' && dismiss) { e.stopPropagation(); onClose() }
-      if (e.key === 'Tab' && box.current) { const f = [...box.current.querySelectorAll<HTMLElement>('input,button:not([disabled]),[tabindex="0"]')].filter(x => x.offsetParent !== null); if (!f.length) return; const a = document.activeElement; if (e.shiftKey && a === f[0]) { e.preventDefault(); f[f.length - 1].focus() } else if (!e.shiftKey && a === f[f.length - 1]) { e.preventDefault(); f[0].focus() } }
+      if (e.key === 'Tab' && box.current) { const f = Array.from(box.current.querySelectorAll<HTMLElement>('input,button:not([disabled]),[tabindex="0"]')).filter(x => x.offsetParent !== null); if (!f.length) return; const a = document.activeElement; if (e.shiftKey && a === f[0]) { e.preventDefault(); f[f.length - 1].focus() } else if (!e.shiftKey && a === f[f.length - 1]) { e.preventDefault(); f[0].focus() } }
     }
     document.addEventListener('keydown', key); return () => { document.removeEventListener('keydown', key); (prev.current as HTMLElement | null)?.focus?.() }
   }, [])
