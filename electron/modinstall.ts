@@ -10,7 +10,7 @@ export interface ModRec { projectId: string; versionId: string; title: string; v
 export type CKind = 'shader' | 'resourcepack' | 'datapack'
 export interface ContentRec { kind: CKind; projectId: string; versionId: string; title: string; version: string; file: string; icon: string | null; world?: string }
 export interface Instance {
-  id: string; name: string; mc: string; loader: string; loaderVersion?: string; ramMb?: number; javaPath?: string
+  id: string; name: string; mc: string; loader: string; loaderVersion?: string; ramMb?: number; javaPath?: string; biome?: string
   mods: ModRec[]; content?: ContentRec[]; packFiles?: string[]; icon?: string | null; forMc?: string; pack?: { projectId: string; versionId: string }
 }
 export interface Api {
@@ -37,7 +37,7 @@ export function cleanInstance(x: any): Instance | null {
     kind: m.kind, projectId: m.projectId, versionId: String(m.versionId ?? '').slice(0, 64), title: String(m.title ?? m.file).slice(0, 80), version: String(m.version ?? '').slice(0, 40), file: m.file, icon: img(m.icon), world: m.world }))
   const packFiles = (Array.isArray(x.packFiles) ? x.packFiles : []).filter((p: unknown) => typeof p === 'string' && p.length <= 300).slice(0, 3000) as string[]
   return {
-    id: x.id, name: x.name.slice(0, 40), mc: x.mc, loader: x.loader, mods, icon: img(x.icon),
+    id: x.id, name: x.name.slice(0, 40), mc: x.mc, loader: x.loader, mods, icon: img(x.icon), biome: typeof x.biome === 'string' && ['grass', 'nether', 'end', 'snow', 'desert', 'cave'].includes(x.biome) ? x.biome : undefined,
     loaderVersion: typeof x.loaderVersion === 'string' && LV.test(x.loaderVersion) && x.loader !== 'vanilla' ? x.loaderVersion : undefined,
     ramMb: typeof x.ramMb === 'number' && x.ramMb >= 1024 && x.ramMb <= 65536 ? Math.round(x.ramMb) : undefined,
     javaPath: typeof x.javaPath === 'string' && x.javaPath.length <= 260 && /\.exe$/i.test(x.javaPath) ? x.javaPath : undefined,
@@ -77,12 +77,14 @@ export const deleteInstance = (c: Ctx, id: string) => lock(async () => {
   const { l } = get(c, id); fs.rmSync(instDir(c, id), { recursive: true, force: true }); commit(c, l.filter(x => x.id !== id)); return {}
 })
 // Ad, RAM, Java yolu ve yükleyici sürümü düzenlenir. Minecraft sürümü ve yükleyici türü değiştirilemez (modlar uyumsuz kalır): yeni profil oluşturulur.
-export const updateInstance = (c: Ctx, id: string, patch: { name?: unknown; ramMb?: unknown; javaPath?: unknown; loaderVersion?: unknown }) => lock(async () => {
+export const BIOMES = ['grass', 'nether', 'end', 'snow', 'desert', 'cave']
+export const updateInstance = (c: Ctx, id: string, patch: { name?: unknown; ramMb?: unknown; javaPath?: unknown; loaderVersion?: unknown; biome?: unknown }) => lock(async () => {
   const { l, i } = get(c, id)
   if (patch.name !== undefined) { const n = String(patch.name).trim().slice(0, 40); if (!n) throw new Error('Profil adı boş olamaz'); i.name = n }
   if (patch.ramMb !== undefined) { if (patch.ramMb === null) i.ramMb = undefined; else { const r = Number(patch.ramMb); if (!Number.isFinite(r) || r < 1024 || r > 65536) throw new Error('RAM 1024–65536 MB arasında olmalı'); i.ramMb = Math.round(r) } }
   if (patch.javaPath !== undefined) { const j = String(patch.javaPath ?? ''); if (j === '') i.javaPath = undefined; else if (j.length > 260 || !/\.exe$/i.test(j)) throw new Error('Java yolu bir .exe dosyası olmalı'); else i.javaPath = j }
   if (patch.loaderVersion !== undefined) { const v = String(patch.loaderVersion ?? ''); if (v === '') i.loaderVersion = undefined; else if (i.loader === 'vanilla' || !LV.test(v)) throw new Error('Geçersiz yükleyici sürümü'); else i.loaderVersion = v }
+  if (patch.biome !== undefined) { const b = String(patch.biome ?? ''); if (b === '') i.biome = undefined; else if (!BIOMES.includes(b)) throw new Error('Geçersiz profil simgesi'); else i.biome = b }
   commit(c, l); return { instance: i }
 })
 export const duplicateInstance = (c: Ctx, id: string) => lock(async () => {

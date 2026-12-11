@@ -19,7 +19,7 @@ function* walk(dir: string, rel = ''): Generator<string> {
 export async function exportProfile(c: Ctx, id: string, dest: string, withSaves: boolean) {
   const { i } = get(c, id), dir = instDir(c, id), z = new ZipWriter(dest); let files = 0, bytes = 0
   try {
-    const meta = { format: 1, app: 'TankClient', name: i.name, mc: i.mc, loader: i.loader, loaderVersion: i.loaderVersion, ramMb: i.ramMb, mods: i.mods, content: i.content, packFiles: i.packFiles, pack: i.pack, icon: i.icon }
+    const meta = { format: 1, app: 'TankClient', name: i.name, mc: i.mc, loader: i.loader, loaderVersion: i.loaderVersion, ramMb: i.ramMb, mods: i.mods, content: i.content, packFiles: i.packFiles, pack: i.pack, icon: i.icon, biome: i.biome }
     z.add('profile.json', Buffer.from(JSON.stringify(meta, null, 2)))
     for (const rel of walk(dir)) {
       const top = rel.split('/')[0]

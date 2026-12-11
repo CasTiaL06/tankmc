@@ -36,8 +36,8 @@ npm run dist:portable    # yalnızca portable
 ```
 
 Çıktılar `release/` klasöründe:
-- `TankClient-Setup-0.1.0.exe`: kurulum sihirbazı (konum seçimi, masaüstü ve Başlat menüsü kısayolu, Program Ekle/Kaldır'dan kaldırma). Yönetici izni gerektirmeden kullanıcı bazında kurulur.
-- `TankClient-Portable-0.1.0.exe`: kurulum gerektirmez.
+- `TankClient-Setup-0.1.7.exe`: kurulum sihirbazı (konum seçimi, masaüstü ve Başlat menüsü kısayolu, Program Ekle/Kaldır'dan kaldırma). Yönetici izni gerektirmeden kullanıcı bazında kurulur.
+- `TankClient-Portable-0.1.7.exe`: kurulum gerektirmez.
 
 ## Oyun dosyaları
 
@@ -87,8 +87,8 @@ Oturum, Windows DPAPI (Electron `safeStorage`) ile şifrelenerek saklanır; şif
 - `Release` (`.github/workflows/release.yml`): `v*` etiketi gönderilince iki EXE'yi GitHub Releases'e ekler. EXE sürümü etiketten alınır (`v0.2.0` etiketi → `TankClient-Setup-0.2.0.exe`); `package.json` sürümüyle eşleşmesi gerekmez. Etiket `vX.Y.Z` biçiminde olmalı.
 
 ```bash
-git tag v0.1.0
-git push origin v0.1.0
+git tag v0.1.7
+git push origin v0.1.7
 ```
 
 Genel (public) repolarda Actions ücretsizdir; özel repolarda Windows dakikaları ücretsiz kotadan 2 kat hızlı düşer. `package-lock.json` yoksa iş akışı `npm install` kullanır; ilk `npm install` sonrası oluşan kilit dosyasını commit et.
@@ -105,3 +105,15 @@ build/      uygulama ikonu
 ## Lisans
 
 [MIT](LICENSE). Üçüncü taraf modların ve dosyaların lisansları kendi sahiplerine aittir.
+
+## v0.1.7 manuel test listesi (Windows)
+1. **Sodium / Fabric API:** MC 1.21.4 Fabric profiliyle Mod Kütüphanesi → Sodium → “Kurulum”da uyumlu sürümler listelenmeli; “Sürümler” → “Tüm sürümler”de eski/uyumsuz sürümler incelenebilmeli ama kurulamamalı.
+2. **Başlatma hedefi:** Kütüphane’de farklı profil seç → alt çubuk “profil adı · Minecraft X · yükleyici” göstermeli; Vanilla seçince “Vanilla”.
+3. **Açılır menüler:** Ana sayfa, profil formu, mod sürümü, sıralama: gri/mavi yerel menü görünmemeli; ↑/↓/Enter/Esc çalışmalı; pencere kenarında menü taşmamalı.
+4. **Yatay kaydırma:** Mod Kütüphanesi’ni pencereyi küçülterek (1000–1400 px, %100/%125/%150 Windows ölçeği) dene; alt kenarda turuncu kaydırma çizgisi olmamalı.
+5. **Öne çıkan kart:** Modlar, Mod Paketleri, Shader’lar sekmelerinde kart yüksekliği ve “ÖNE ÇIKAN” etiketi aynı ve kesilmemiş olmalı.
+6. **Markdown:** Sodium açıklaması → bağlantılar tıklanabilir (bilinmeyen siteler onay ister), görseller görünür.
+7. **Profil kartları / sunucu kartları:** düğmeler kart içinde kalmalı; ⋯ menüsü ve sağ tık menüsü çalışmalı.
+8. **Ayarlar → Java / Oyun:** Java listesi açılışı bloke etmeden dolmalı; RAM slider ve elle GB girişi; riskli değer uyarısı.
+9. **Ayarlar → Launcher → Tanılama:** uygulamayı 3–5 kez kapat/aç; soğuk/sıcak açılış ortalamaları ve bellek değerlerini not et (v0.1.6’daki 149 MB ile karşılaştır).
+10. **Yeniden başlatma sonrası:** profiller, modlar, sunucular, ayarlar korunmalı.

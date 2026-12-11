@@ -1,3 +1,4 @@
+import { confirmDialog } from './ui'
 import { useState } from 'react'
 import type { Auth } from '../lib/useAuth'
 import Skin from './Skin'
@@ -27,7 +28,7 @@ export default function Account({ auth }: { auth: Auth }) {
         {acc.offline.map(o => (
           <div key={o.id} className={'ai' + (acc.active === o.id ? ' on' : '') + (u ? '' : ' dis')} onClick={() => void auth.select(o.id)}>
             <div className="av s">{STEVE}</div><div className="at"><b>{o.name}</b><small>Çevrimdışı</small></div>
-            <a className="lnk" title="Sil" onClick={e => { e.stopPropagation(); if (confirm(`“${o.name}” çevrimdışı hesabı silinsin mi?`)) void auth.removeOffline(o.id) }}>✕</a>
+            <a className="lnk" title="Sil" onClick={e => { e.stopPropagation(); void confirmDialog({ title: `“${o.name}” çevrimdışı hesabı silinsin mi?`, ok: 'Sil', danger: true }).then(y => { if (y) void auth.removeOffline(o.id) }) }}>✕</a>
           </div>))}
         <form className="addoff" onSubmit={async e => { e.preventDefault(); const er = await auth.addOffline(name.trim()); if (er) setErr(er); else { setErr(''); setName('') } }}>
           <input className="fi" placeholder="Çevrimdışı kullanıcı adı" maxLength={16} value={name} onChange={e => setName(e.target.value)} />

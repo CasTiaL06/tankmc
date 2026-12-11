@@ -2,7 +2,7 @@ import { createHash } from 'crypto'
 import { fetchBuffer } from './fetchbytes'
 
 // Modrinth ücretsiz genel API'si (v2). Her istekte tanımlayıcı User-Agent gönderilir.
-export const UA = 'TankClient/0.1.0 (open-source Minecraft launcher)'
+export const UA = 'TankClient/0.1.7 (open-source Minecraft launcher)'
 export const LOADERS = ['fabric', 'forge', 'neoforge', 'quilt']
 export const ID = /^[A-Za-z0-9_-]{1,64}$/
 const BASE = 'https://api.modrinth.com/v2'
@@ -15,9 +15,10 @@ export type ApiKind = 'network' | 'ratelimit' | 'notfound' | 'api'
 export class ApiError extends Error { kind: ApiKind; constructor(m: string, kind: ApiKind) { super(m); this.kind = kind } }
 const sleep = (ms: number) => new Promise<void>(r => setTimeout(r, ms))
 // Aynı anda yapılan özdeş istekler tek istekte birleşir; sonuçlar kısa süre önbellekte tutulur (en çok 300 kayıt)
-const inflight = new Map<string, Promise<any>>(), cache = new Map<string, { at: number; v: any }>()
+const inflight = new Map<string, Promise<any>>(), cache = new Map<string, { at: number; v: any; n: number }>()
+let cacheBytes = 0; const CACHE_BYTES = 6 * 1024 * 1024, ITEM_MAX = 300 * 1024 // büyük yanıtlar (tam sürüm listeleri) önbelleğe alınmaz; toplam en çok 6 MB
 const ttl = (p: string) => (p.startsWith('/search') ? 90_000 : p.startsWith('/tag') ? 3_600_000 : 300_000)
-export const clearApiCache = () => { cache.clear(); inflight.clear() }
+export const clearApiCache = () => { cache.clear(); inflight.clear(); cacheBytes = 0 }
 export async function getJson(p: string, params: Record<string, string | number> = {}): Promise<any> {
   const u = new URL(BASE + p); for (const [k, v] of Object.entries(params)) u.searchParams.set(k, String(v))
   const key = u.href, hit = cache.get(key)
@@ -31,8 +32,8 @@ export async function getJson(p: string, params: Record<string, string | number>
       if (r.status === 429 && attempt < 2) { const ra = Number(r.headers.get('retry-after')); await sleep(Math.min(8000, Number.isFinite(ra) && ra > 0 ? ra * 1000 : 1500)); continue }
       if (r.status >= 500 && attempt < 1) { await sleep(500); continue }
       if (!r.ok) throw r.status === 404 ? new ApiError('Modrinth’te bulunamadı', 'notfound') : r.status === 429 ? new ApiError('Modrinth istek sınırına ulaşıldı, biraz bekleyip tekrar dene', 'ratelimit') : new ApiError(`Modrinth hatası (${r.status})`, 'api')
-      const v = await r.json(); cache.set(key, { at: Date.now(), v })
-      if (cache.size > 300) cache.delete(cache.keys().next().value as string)
+      const txt = await r.text(), v = JSON.parse(txt), n = txt.length
+      if (n <= ITEM_MAX) { cache.set(key, { at: Date.now(), v, n }); cacheBytes += n; while ((cacheBytes > CACHE_BYTES || cache.size > 300) && cache.size) { const k = cache.keys().next().value as string; cacheBytes -= cache.get(k)!.n; cache.delete(k) } }
       return v
     }
   })().finally(() => inflight.delete(key))

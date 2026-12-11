@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
+import { Suspense, lazy, useEffect, useRef, useState } from 'react'
 import side from './assets/side.jpg'
-import ModLibrary from './pages/ModLibrary'
-import Servers from './pages/Servers'
-import Settings from './pages/Settings'
-import Player from './pages/Player'
-import Downloads from './pages/Downloads'
-import Library from './pages/Library'
+const ModLibrary = lazy(() => import('./pages/ModLibrary'))
+const Servers = lazy(() => import('./pages/Servers'))
+const Settings = lazy(() => import('./pages/Settings'))
+const Player = lazy(() => import('./pages/Player'))
+const Downloads = lazy(() => import('./pages/Downloads'))
+const Library = lazy(() => import('./pages/Library'))
 import Home from './pages/Home'
 import Account from './components/Account'
 import TopBar, { Notice } from './components/TopBar'
@@ -14,6 +14,7 @@ import RightRail from './components/RightRail'
 import UpdateBanner from './components/UpdateBanner'
 import ProfileIcon from './components/ProfileIcon'
 import ProfileForm from './components/ProfileForm'
+import { DialogHost, Skeleton } from './components/ui'
 import { NAV, Page } from './lib/nav'
 import { ICONS } from './lib/icons'
 import { useUpdate } from './lib/useUpdate'
@@ -32,6 +33,8 @@ export default function App() {
   const p = useProfiles(), [newP, setNewP] = useState(false), t = useTarget(g, p)
   useEffect(() => { document.body.classList.toggle('gaming', g.live) }, [g.live]) // oyun açıkken arayüz animasyonları durur (oyuna CPU/GPU kalsın)
   useEffect(() => { if (page !== 'packs') setSearch(undefined) }, [page]) // eski arama, Mod Kütüphanesi'ne sonradan girince geri gelmesin
+  const pw: typeof p = { ...p, setSelId: id => t.selectProfile(id) } // her profil seçimi başlatma hedefini de günceller
+  useEffect(() => { requestAnimationFrame(() => requestAnimationFrame(() => { void window.tank?.perf.mark() })) }, []) // ilk çizimden sonra açılış süresi kaydedilir
   const idx = NAV.findIndex(n => n[0] === page)
   const us = upd.state
   const notices: Notice[] = [
@@ -48,7 +51,7 @@ export default function App() {
         <div className="profs">
           <h4>Profiller</h4>
           <div className="ptiles">
-            {(p.insts ?? []).map(i => <button key={i.id} className={'pt' + (i.id === p.selId ? ' on' : '')} title={`${i.name} · ${i.loader} ${i.mc}`} onClick={() => { p.setSelId(i.id); setPage('library') }}><ProfileIcon p={i} /></button>)}
+            {(p.insts ?? []).map(i => <button key={i.id} className={'pt' + (i.id === p.selId ? ' on' : '')} title={`${i.name} · ${i.loader} ${i.mc}`} onClick={() => { t.selectProfile(i.id); setPage('library') }}><ProfileIcon p={i} /></button>)}
             <button className="pt add" title="Yeni profil" onClick={() => setNewP(true)}>+</button>
           </div>
         </div>
@@ -57,23 +60,26 @@ export default function App() {
       </aside>
       <div className="shell">
         <TopBar onSearch={q => { setSearch({ q, n: Date.now() }); setPage('packs') }} notices={notices} go={setPage} />
-        <div className="body">
+        <div className={'body page-' + page}>
           <main key={page}>
             <UpdateBanner upd={upd} />
+            <Suspense fallback={<section className="view on"><Skeleton h={90} r={16} /></section>}>
             {page === 'home' && <Home go={setPage} g={g} t={t} p={p} onNewProfile={() => setNewP(true)} />}
-            {page === 'library' && <Library toast={toast} g={g} p={p} go={setPage} />}
-            {page === 'servers' && <Servers toast={toast} g={g} />}
-            {page === 'packs' && <ModLibrary toast={toast} g={g} p={p} query={search} />}
+            {page === 'library' && <Library toast={toast} g={g} p={pw} t={t} go={setPage} />}
+            {page === 'servers' && <Servers toast={toast} g={g} t={t} />}
+            {page === 'packs' && <ModLibrary toast={toast} g={g} p={pw} query={search} />}
             {page === 'downloads' && <Downloads dl={dl} />}
             {page === 'player' && <Player auth={auth} />}
-            {page === 'settings' && <Settings upd={upd} />}
+            {page === 'settings' && <Settings upd={upd} g={g} t={t} />}
+            </Suspense>
           </main>
           {(page === 'home' || page === 'packs') && <RightRail kind={page === 'home' ? 'home' : 'mods'} go={setPage} />}
         </div>
         <Dock g={g} dl={dl} p={p} t={t} go={setPage} />
       </div>
-      {newP && <ProfileForm g={g} toast={toast} onClose={() => setNewP(false)} onSaved={i => { p.setInsts(l => [...(l ?? []).filter(x => x.id !== i.id), i]); p.setSelId(i.id); setNewP(false); setPage('library'); toast(`“${i.name}” oluşturuldu.`) }} />}
-      <div id="toast" className={msg ? 'on' : ''}>{msg}</div>
+      {newP && <ProfileForm g={g} toast={toast} onClose={() => setNewP(false)} onSaved={i => { p.setInsts(l => [...(l ?? []).filter(x => x.id !== i.id), i]); t.selectProfile(i.id); setNewP(false); setPage('library'); toast(`“${i.name}” oluşturuldu.`) }} />}
+      <DialogHost />
+      <div id="toast" className={msg ? 'on' : ''} role="status" aria-live="polite">{msg}</div>
     </div>
   )
 }

@@ -5,12 +5,13 @@ import type { Page } from '../lib/nav'
 import type { Target } from '../lib/useTarget'
 import type { Profiles } from '../lib/useProfiles'
 import { ICONS } from '../lib/icons'
-import { LN, VK_TR } from '../lib/labels'
+import { LN } from '../lib/labels'
+import VersionPicker from '../components/VersionPicker'
+import { Ic, Select } from '../components/ui'
+import type { Opt } from '../components/ui'
 
 const dur = (ms: number) => { const m = Math.round(ms / 60000); return m < 60 ? `${m} dk` : `${Math.floor(m / 60)} sa ${m % 60} dk` }
 const compact = new Intl.NumberFormat('tr-TR', { notation: 'compact' })
-const ORDER: VKind[] = ['release', 'snapshot', 'pre', 'rc', 'old']
-const ls = (k: string) => { try { return localStorage.getItem(k) } catch { return null } }
 
 // Modrinth'in gerçek en çok indirilen modları (çevrimdışıysa bölüm gösterilmez)
 function Featured({ go }: { go: (p: Page) => void }) {
@@ -26,11 +27,11 @@ function Featured({ go }: { go: (p: Page) => void }) {
 }
 
 export default function Home({ go, g, t, p, onNewProfile }: { go: (p: Page) => void; g: Game; t: Target; p: Profiles; onNewProfile: () => void }) {
-  const [st, setSt] = useState<PlayStats | null>(null), [kind, setKind] = useState(ls('tc.vk') ?? 'release')
+  const [st, setSt] = useState<PlayStats | null>(null)
   useEffect(() => { window.tank?.stats.get().then(r => { if (r.ok) setSt(r.stats) }) }, [g.live])
   const tiles: [string, string, () => void][] = [['Mod Kütüphanesi', 'puzzle', () => go('packs')], ['Sunucu Ekle', 'servers', () => go('servers')], ['Profil Oluştur', 'library', onNewProfile], ['Ayarlar', 'settings', () => go('settings')]]
-  const list = g.all.filter(v => kind === 'all' || v.kind === kind), cur = g.all.find(v => v.id === g.ver)
-  const items = cur && !list.some(v => v.id === g.ver) ? [cur, ...list] : list
+  const opts: Opt[] = [...(p.insts ?? []).map(i => ({ value: 'p:' + i.id, label: i.name, hint: `${i.mc} · ${LN[i.loader] ?? i.loader}`, group: 'Profillerim' })), { value: 'v', label: 'Vanilla (profilsiz)', hint: g.ver ? 'Minecraft ' + g.ver : '', group: 'Vanilla' }]
+  const cur = t.r.kind === 'profile' ? 'p:' + t.r.inst!.id : 'v'
   return (
     <section className="view on">
       <div className="hero">
@@ -38,16 +39,12 @@ export default function Home({ go, g, t, p, onNewProfile }: { go: (p: Page) => v
         <div className="hc"><span className="tag">MINECRAFT JAVA LAUNCHER</span>
           <h2>Minecraft’ta<span>Yeni Bir Deneyim</span></h2>
           <p className="st" style={{ margin: 0 }}>Vanilla, modlu veya hazır mod paketiyle oyna; profilini ya da sürümünü seç.</p>
-          <div className="row">
-            <button className="play" onClick={t.play} disabled={g.busy}><svg viewBox="0 0 24 24"><path d="M6 3l15 9-15 9z" /></svg>{g.live ? 'OYUN AÇIK' : g.busy ? 'HAZIRLANIYOR' : 'OYUNA BAŞLA'}</button>
-            <select value={kind} disabled={g.busy} title="Vanilla sürüm türü" onChange={e => { setKind(e.target.value); try { localStorage.setItem('tc.vk', e.target.value) } catch { /* yok say */ } }}>
-              <option value="all">Tüm sürümler</option>{ORDER.map(k => <option key={k} value={k}>{VK_TR[k]}</option>)}
-            </select>
-            <select value={t.inst ? `p:${t.inst.id}` : `v:${g.ver}`} disabled={g.busy} title="Ne başlatılsın?" onChange={e => { const v = e.target.value; if (v.startsWith('p:')) t.set(v.slice(2)); else { t.set('ver'); g.setVer(v.slice(2)) } }}>
-              <optgroup label="Vanilla">{items.length ? items.map(v => <option key={v.id} value={`v:${v.id}`}>Minecraft {v.id}{v.kind === 'old' ? ' · eski' : ''}</option>) : <option value={`v:${g.ver}`}>{window.tank ? 'Sürümler yükleniyor…' : 'Sürüm yok'}</option>}</optgroup>
-              {!!p.insts?.length && <optgroup label="Profillerim">{p.insts.map(i => <option key={i.id} value={`p:${i.id}`}>{i.name} · {LN[i.loader] ?? i.loader} {i.mc}</option>)}</optgroup>}
-            </select>
+          <div className="row hrow">
+            <button className="play" onClick={() => t.play()} disabled={g.busy || t.loading}><Ic n="play" size={18} />{g.live ? 'OYUN AÇIK' : g.busy ? 'HAZIRLANIYOR' : 'OYUNA BAŞLA'}</button>
+            <Select value={cur} options={opts} disabled={g.busy} title="Ne başlatılsın?" minWidth={260} className="hsel" onChange={v => { if (v === 'v') t.selectVanilla(); else t.selectProfile(v.slice(2)) }} />
+            {t.r.kind === 'vanilla' && <VersionPicker all={g.all} value={g.ver} onChange={v => { g.setVer(v); t.selectVanilla(v) }} disabled={g.busy} />}
           </div>
+          <div className="chips hsum"><span>{t.loading ? 'Yükleniyor…' : t.summary}</span><span className={t.ready === 'ready' ? 'ok' : ''}>{t.loading ? '' : t.ready === 'ready' ? 'Hazır' : t.ready === 'download' ? 'İlk başlatmada indirilecek' : 'İlk başlatmada denetlenecek'}</span></div>
         </div>
         <div className="stats">
           <div><b>{st ? dur(st.totalMs) : '—'}</b><span>Toplam oyun süresi</span></div>
@@ -57,7 +54,7 @@ export default function Home({ go, g, t, p, onNewProfile }: { go: (p: Page) => v
       <h2 className="sec">Hızlı işlemler</h2>
       <div className="qa">
         {tiles.map(([n, ic, fn]) => <button key={n} className="qt" onClick={fn}><svg viewBox="0 0 24 24" dangerouslySetInnerHTML={{ __html: ICONS[ic] }} />{n}</button>)}
-        <div className="qt qlast"><div><span className="st">Son oynanan</span><b>{g.last ?? 'Henüz oynanmadı'}</b></div><button className="btn" disabled={g.busy || !g.ver} onClick={t.play}>DEVAM ET</button></div>
+        <div className="qt qlast"><div><span className="st">Son oynanan</span><b>{g.last ?? 'Henüz oynanmadı'}</b></div><button className="btn" disabled={g.busy || t.loading} onClick={() => t.play()}>DEVAM ET</button></div>
       </div>
       <Featured go={go} />
     </section>

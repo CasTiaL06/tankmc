@@ -17,6 +17,8 @@ import * as gameopts from './gameopts'
 import * as accounts from './accounts'
 import * as ct from './content'
 import * as jd from './javadetect'
+import { planTarget } from './launchtarget'
+import * as perf from './perf'
 import * as pp from './profilepack'
 import * as li from './loaderinfo'
 import { PROVIDERS, providerFor, ContentProvider } from './provider'
@@ -45,6 +47,10 @@ function createWindow() {
   if (app.isPackaged) win.loadFile(path.join(__dirname, '../dist/index.html'))
   else win.loadURL('http://localhost:5173')
   win.webContents.on('did-finish-load', () => applyZoom())
+  // Güvenlik: yeni pencere açılamaz, uygulama dışına gezinilemez, izin istekleri reddedilir
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  win.webContents.on('will-navigate', (e: { preventDefault(): void }, url: string) => { if (!(app.isPackaged ? url.startsWith('file://') : url.startsWith('http://localhost:5173'))) e.preventDefault() })
+  win.webContents.session.setPermissionRequestHandler((_wc: unknown, _p: string, cb: (ok: boolean) => void) => cb(false))
 }
 // Özel başlık çubuğu: pencere denetimleri arayüzden yönetilir
 ipcMain.handle('win:min', () => win.minimize())
@@ -60,16 +66,11 @@ ipcMain.handle('auth:logout', () => auth.logout())
 ipcMain.handle('game:versions', async () => { try { return { ok: true, versions: await game.listVersions() } } catch (e) { return { ok: false, error: 'Sürüm listesi alınamadı: ' + (e as Error).message } } })
 ipcMain.handle('game:play', (_e, id: unknown, address: unknown, profileId: unknown) => {
   if (game.busy()) return { ok: false, error: 'Oyun zaten hazırlanıyor veya çalışıyor.' }
-  let version = id, profileDir: string | undefined, loader: string | undefined, loaderVersion: string | undefined, profileName: string | undefined
+  const plan = planTarget(mi.loadAll(mctx()), { profileId, version: id }) // profil ile istek uyuşmuyorsa hiçbir şey başlatılmaz
+  if (!plan.ok) return { ok: false, error: plan.error }
+  const version = plan.version, profileDir = plan.instId ? mi.profileDir(mctx(), plan.instId) : undefined, loader = plan.loader, loaderVersion = plan.loaderVersion, profileName = plan.name
   let cfg = settings.sanitize(settings.load(data.dir), maxRam())
-  if (profileId != null) {
-    const p = typeof profileId === 'string' ? mi.loadAll(mctx()).find(x => x.id === profileId) : undefined
-    if (!p) return { ok: false, error: 'Profil bulunamadı.' }
-    if (!['vanilla', 'fabric', 'quilt', 'forge', 'neoforge'].includes(p.loader)) return { ok: false, error: `${p.loader} ile oyun başlatma desteklenmiyor.` }
-    version = p.mc; loader = p.loader; loaderVersion = p.loaderVersion; profileName = p.name; profileDir = mi.profileDir(mctx(), p.id) // profil kendi klasöründe (dünyalar, ayarlar) çalışır
-    cfg = { ...cfg, ramMb: p.ramMb ? Math.min(p.ramMb, maxRam()) : cfg.ramMb, ...(p.javaPath ? { javaAuto: false, javaPath: p.javaPath } : {}) } // profile özel RAM ve Java ayarı genel ayarın yerine geçer
-  }
-  if (typeof version !== 'string' || !/^[\w.\- ]{1,60}$/.test(version)) return { ok: false, error: 'Geçersiz sürüm.' }
+  if (plan.instId) cfg = { ...cfg, ramMb: plan.ramMb ? Math.min(plan.ramMb, maxRam()) : cfg.ramMb, ...(plan.javaPath ? { javaAuto: false, javaPath: plan.javaPath } : {}) } // profile özel RAM ve Java ayarı genel ayarın yerine geçer
   let join: { host: string; port: number | null } | undefined
   if (address != null) {
     join = typeof address === 'string' ? servers.parseAddress(address) ?? undefined : undefined
@@ -107,9 +108,15 @@ ipcMain.handle('settings:pick', async (_e, kind: unknown) => {
 // Sunucu listesi: diskte servers.json; durum bilgisi doğrudan sunucudan okunur (sahte sayı yok).
 ipcMain.handle('servers:list', () => servers.load(data.dir))
 ipcMain.handle('servers:save', (_e, raw: unknown) => { const l = servers.sanitizeList(raw); servers.save(data.dir, l); return l })
+const pingCache = new Map<string, { at: number; p: Promise<unknown> }>()
+// Aynı sunucu için 15 sn önbellek + eşzamanlı sorguların birleştirilmesi (sunucuya gereksiz yük bindirmez)
 ipcMain.handle('servers:ping', async (_e, address: unknown) => {
   const a = typeof address === 'string' ? servers.parseAddress(address) : null
-  return a ? ping(a.host, a.port) : { online: false, error: 'Geçersiz adres' }
+  if (!a) return { online: false, error: 'Geçersiz adres' }
+  const key = `${a.host}:${a.port ?? ''}`, hit = pingCache.get(key)
+  if (hit && Date.now() - hit.at < 15_000) return hit.p
+  const p = ping(a.host, a.port); pingCache.set(key, { at: Date.now(), p }); if (pingCache.size > 60) pingCache.delete(pingCache.keys().next().value as string)
+  return p
 })
 // Mod kütüphanesi (Modrinth). Ağ ve dosya işlemleri yalnızca ana süreçte yapılır; renderer'a ham erişim verilmez.
 const h = (ch: string, fn: (...a: any[]) => unknown) => ipcMain.handle(ch, async (_e, ...a) => { try { return { ok: true, ...(await fn(...a) as object) } } catch (e) { return { ok: false, error: (e as Error).message, kind: (e as { kind?: string }).kind } } })
@@ -268,8 +275,18 @@ h('acc:add', async (name: unknown) => { if (!(await auth.ensureSession())) throw
 h('acc:remove', (id: unknown) => accSave(accounts.remove(accounts.load(data.dir), String(id))))
 h('acc:select', (id: unknown) => accSave(accounts.select(accounts.load(data.dir), String(id))))
 h('auth:skin', async () => ({ skin: await auth.getSkin() }))
-ipcMain.handle('app:open', (_e, u: unknown) => { if (typeof u === 'string' && /^https:\/\/(modrinth\.com|github\.com)\//.test(u)) void shell.openExternal(u) })
+// Harici bağlantılar: yalnızca https, kimlik bilgisi yok, geçerli alan adı (onay penceresi arayüzde gösterilir)
+ipcMain.handle('app:open', (_e, u: unknown) => { try { const x = new URL(String(u)); if (x.protocol === 'https:' && !x.username && !x.password && x.hostname.includes('.') && String(u).length <= 2000) void shell.openExternal(x.href) } catch { /* geçersiz */ } })
+// Açılış süreleri ve bellek (gerçek ölçüm kullanıcının makinesinde)
+let bootMarked = false
+ipcMain.handle('perf:mark', () => { if (bootMarked) return; bootMarked = true; perf.addBoot(data.dir, readyAt, process.uptime() * 1000) })
+h('perf:get', () => {
+  const boots = perf.loadBoots(data.dir), mem = (app.getAppMetrics() as { type: string; memory: { workingSetSize: number } }[]).map(m => ({ type: m.type, mb: Math.round(m.memory.workingSetSize / 1024) }))
+  return { boots, summary: perf.summarize(boots), mem, totalMb: mem.reduce((a, b) => a + b.mb, 0) }
+})
+let readyAt = 0
 app.whenReady().then(() => {
+  readyAt = process.uptime() * 1000
   if (data.migrationError) dialog.showErrorBox('TankClient', `Eski veriler (TANKmc) yeni klasöre kopyalanamadı. Eski klasörün yerinde duruyor, hiçbir veri silinmedi.\n\n${data.migrationError}`)
   applyLogin()
   Menu.setApplicationMenu(null) // Alt tuşuyla açılan varsayılan menü çubuğu kaldırıldı

@@ -36,6 +36,7 @@ contextBridge.exposeInMainWorld('tank', {
   },
   pack: { check: (i: string) => ipcRenderer.invoke('pack:check', i), update: (i: string, v?: string) => ipcRenderer.invoke('pack:update', i, v), identify: (i: string) => ipcRenderer.invoke('pack:identify', i) },
   tr: { many: (list: string[]) => ipcRenderer.invoke('tr:many', list) },
+  perf: { mark: () => ipcRenderer.invoke('perf:mark'), get: () => ipcRenderer.invoke('perf:get') },
   sys: { info: () => ipcRenderer.invoke('sys:info') },
   java: { detect: (force?: boolean) => ipcRenderer.invoke('java:detect', force), validate: (p: string) => ipcRenderer.invoke('java:validate', p), required: (mc: string) => ipcRenderer.invoke('java:required', mc) },
   installed: () => ipcRenderer.invoke('game:installed'),
