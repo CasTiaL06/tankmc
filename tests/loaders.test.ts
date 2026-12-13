@@ -1,0 +1,40 @@
+import assert from 'assert'
+import { mavenPath, pickLoader, applyLoader } from '@E/loaders.ts'
+import { buildArgs } from '@E/launchargs.ts'
+let n = 0; const ok = (m: string) => console.log(`OK ${++n}: ${m}`)
+const rejects = async (p: Promise<unknown>, re: RegExp) => { try { await p } catch (e) { assert(re.test((e as Error).message), (e as Error).message); return } assert.fail('hata bekleniyordu: ' + re) }
+
+assert.equal(mavenPath('net.fabricmc:fabric-loader:0.16.9'), 'net/fabricmc/fabric-loader/0.16.9/fabric-loader-0.16.9.jar')
+assert.equal(mavenPath('org.lwjgl:lwjgl:3.3.3:natives-windows'), 'org/lwjgl/lwjgl/3.3.3/lwjgl-3.3.3-natives-windows.jar')
+assert.equal(mavenPath('a.b:c:1.0@zip'), 'a/b/c/1.0/c-1.0.zip')
+for (const bad of ['a:b', '../x:y:1', 'a.b:c:../1', 'a:b:1:c/d', 'a:b:1@exe;rm', 'x'.repeat(5), 'a b:c:1']) assert.throws(() => mavenPath(bad), undefined, bad)
+ok('Maven adı -> dosya yolu (sınıflandırıcı, uzantı; geçersiz/dizin kaçışı adlar reddedildi)')
+
+const fab = (list: any) => ({ getJson: async (u: string) => { if (u.endsWith('/versions/loader/1.21.4')) return list; throw new Error('404 ' + u) }, getText: async () => '' })
+assert.equal(await pickLoader('fabric', '1.21.4', fab([{ loader: { version: '0.17.0-beta', stable: false } }, { loader: { version: '0.16.9', stable: true } }])), '0.16.9')
+assert.equal(await pickLoader('quilt', '1.21.4', { getJson: async () => [{ loader: { version: '0.30.0-beta.2' } }, { loader: { version: '0.29.1' } }], getText: async () => '' }), '0.29.1')
+await rejects(pickLoader('fabric', '1.21.4', fab([])), /desteklenmiyor/)
+await rejects(pickLoader('fabric', '1.21.4', fab([{ loader: { version: '../x', stable: true } }])), /desteklenmiyor/)
+ok('loader sürüm seçimi (kararlı olan; Quilt’te beta/pre elenir; boş veya geçersiz liste reddi)')
+
+const SHA = 'a'.repeat(40), SHA2 = 'b'.repeat(40)
+const vanilla = () => ({ id: '1.21.4', mainClass: 'net.minecraft.client.main.Main', libraries: [{ name: 'org.ow2.asm:asm:9.6', downloads: { artifact: { path: 'x' } } }, { name: 'com.mojang:brigadier:1.3.10', downloads: { artifact: { path: 'y' } } }], arguments: { game: ['--username', '${auth_player_name}'], jvm: ['-cp', '${classpath}'] } })
+const profile = (libs: any[], extra: any = {}) => ({ inheritsFrom: '1.21.4', mainClass: 'net.fabricmc.loader.impl.launch.knot.KnotClient', libraries: libs, arguments: { game: [], jvm: ['-DFabricMcEmu= net.minecraft.client.main.Main '] }, ...extra })
+const io = (lj: any, texts: Record<string, string> = {}) => ({ getJson: async (u: string) => (u.endsWith('/versions/loader/1.21.4') ? [{ loader: { version: '0.16.9', stable: true } }] : u.endsWith('/0.16.9/profile/json') ? lj : (() => { throw new Error('404 ' + u) })()), getText: async (u: string) => { if (!(u in texts)) throw new Error('404 ' + u); return texts[u] } })
+const lj = profile([{ name: 'net.fabricmc:fabric-loader:0.16.9', url: 'https://maven.fabricmc.net/', sha1: SHA }, { name: 'org.ow2.asm:asm:9.7', url: 'https://maven.fabricmc.net/' }, { name: 'com.google.guava:guava:33.0', url: 'https://repo1.maven.org/maven2/' }])
+const m = await applyLoader('fabric', '1.21.4', vanilla(), io(lj, { 'https://maven.fabricmc.net/org/ow2/asm/asm/9.7/asm-9.7.jar.sha1': SHA2 + '  asm-9.7.jar\n', 'https://repo1.maven.org/maven2/com/google/guava/guava/33.0/guava-33.0.jar.sha1': SHA }))
+assert.equal(m.mainClass, 'net.fabricmc.loader.impl.launch.knot.KnotClient'); assert.equal(m.loaderVersion, '0.16.9')
+assert.deepEqual(m.libraries.map((l: any) => l.name), ['net.fabricmc:fabric-loader:0.16.9', 'org.ow2.asm:asm:9.7', 'com.google.guava:guava:33.0', 'com.mojang:brigadier:1.3.10'])
+assert.equal(m.libraries[0].downloads.artifact.url, 'https://maven.fabricmc.net/net/fabricmc/fabric-loader/0.16.9/fabric-loader-0.16.9.jar'); assert.equal(m.libraries[1].downloads.artifact.sha1, SHA2)
+ok('birleştirme: loader kütüphaneleri önce, Mojang’daki aynı kütüphane (asm 9.6) elendi, sha1 yoksa .sha1 dosyasından alındı')
+const args = buildArgs(m, { classpath: 'CP', auth_player_name: 'Steve' })
+assert.deepEqual(args, ['-cp', 'CP', '-DFabricMcEmu= net.minecraft.client.main.Main ', 'net.fabricmc.loader.impl.launch.knot.KnotClient', '--username', 'Steve'])
+ok('başlatma argümanları: Fabric ana sınıfı (Knot) ve JVM argümanı doğru sırada')
+await rejects(applyLoader('fabric', '1.21.4', vanilla(), io(profile([{ name: 'a:b:1', url: 'https://evil.com/' }], {}))), /İzin verilmeyen/)
+await rejects(applyLoader('fabric', '1.21.4', vanilla(), io(profile([{ name: 'a:b:1', url: 'http://maven.fabricmc.net/' }]))), /İzin verilmeyen/)
+await rejects(applyLoader('fabric', '1.21.4', vanilla(), io(profile([{ name: 'a:b:../1' }]))), /Geçersiz kütüphane/)
+await rejects(applyLoader('fabric', '1.21.4', vanilla(), io(profile([{ name: 'a:b:1', url: 'https://maven.fabricmc.net/' }]), { 'https://maven.fabricmc.net/a/b/1/b-1.jar.sha1': 'html hata sayfası' })), /özeti alınamadı/)
+await rejects(applyLoader('fabric', '1.21.4', vanilla(), io(profile([], { inheritsFrom: '1.20' }))), /geçersiz/)
+await rejects(applyLoader('fabric', '1.21.4', vanilla(), io(profile([], { mainClass: 'x; rm -rf' }))), /geçersiz/)
+await rejects(applyLoader('fabric', '1.21.4', { ...vanilla(), arguments: undefined }, io(profile([]))), /başlatılamıyor/)
+ok('güvenlik: izin dışı alan adı, http, dizin kaçışı, geçersiz özet, uyumsuz inheritsFrom, geçersiz ana sınıf, eski biçim reddedildi')

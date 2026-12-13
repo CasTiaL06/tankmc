@@ -36,8 +36,8 @@ npm run dist:portable    # yalnızca portable
 ```
 
 Çıktılar `release/` klasöründe:
-- `TankClient-Setup-0.1.7.exe`: kurulum sihirbazı (konum seçimi, masaüstü ve Başlat menüsü kısayolu, Program Ekle/Kaldır'dan kaldırma). Yönetici izni gerektirmeden kullanıcı bazında kurulur.
-- `TankClient-Portable-0.1.7.exe`: kurulum gerektirmez.
+- `TankClient-Setup-0.1.9.exe`: kurulum sihirbazı (konum seçimi, masaüstü ve Başlat menüsü kısayolu, Program Ekle/Kaldır'dan kaldırma). Yönetici izni gerektirmeden kullanıcı bazında kurulur.
+- `TankClient-Portable-0.1.9.exe`: kurulum gerektirmez.
 
 ## Oyun dosyaları
 
@@ -87,8 +87,8 @@ Oturum, Windows DPAPI (Electron `safeStorage`) ile şifrelenerek saklanır; şif
 - `Release` (`.github/workflows/release.yml`): `v*` etiketi gönderilince iki EXE'yi GitHub Releases'e ekler. EXE sürümü etiketten alınır (`v0.2.0` etiketi → `TankClient-Setup-0.2.0.exe`); `package.json` sürümüyle eşleşmesi gerekmez. Etiket `vX.Y.Z` biçiminde olmalı.
 
 ```bash
-git tag v0.1.7
-git push origin v0.1.7
+git tag v0.1.9
+git push origin v0.1.9
 ```
 
 Genel (public) repolarda Actions ücretsizdir; özel repolarda Windows dakikaları ücretsiz kotadan 2 kat hızlı düşer. `package-lock.json` yoksa iş akışı `npm install` kullanır; ilk `npm install` sonrası oluşan kilit dosyasını commit et.
@@ -106,7 +106,7 @@ build/      uygulama ikonu
 
 [MIT](LICENSE). Üçüncü taraf modların ve dosyaların lisansları kendi sahiplerine aittir.
 
-## v0.1.7 manuel test listesi (Windows)
+## v0.1.9 manuel test listesi (Windows)
 1. **Sodium / Fabric API:** MC 1.21.4 Fabric profiliyle Mod Kütüphanesi → Sodium → “Kurulum”da uyumlu sürümler listelenmeli; “Sürümler” → “Tüm sürümler”de eski/uyumsuz sürümler incelenebilmeli ama kurulamamalı.
 2. **Başlatma hedefi:** Kütüphane’de farklı profil seç → alt çubuk “profil adı · Minecraft X · yükleyici” göstermeli; Vanilla seçince “Vanilla”.
 3. **Açılır menüler:** Ana sayfa, profil formu, mod sürümü, sıralama: gri/mavi yerel menü görünmemeli; ↑/↓/Enter/Esc çalışmalı; pencere kenarında menü taşmamalı.
@@ -117,3 +117,17 @@ build/      uygulama ikonu
 8. **Ayarlar → Java / Oyun:** Java listesi açılışı bloke etmeden dolmalı; RAM slider ve elle GB girişi; riskli değer uyarısı.
 9. **Ayarlar → Launcher → Tanılama:** uygulamayı 3–5 kez kapat/aç; soğuk/sıcak açılış ortalamaları ve bellek değerlerini not et (v0.1.6’daki 149 MB ile karşılaştır).
 10. **Yeniden başlatma sonrası:** profiller, modlar, sunucular, ayarlar korunmalı.
+
+## v0.1.9 ek manuel testler (Windows)
+1. **Siyah ekran:** Görev Yöneticisi’nden uygulamayı sonlandır, tekrar aç (5 kez); ayrıca başka pencerenin arkasında açılmasını sağlayıp ilk kez öne getir.
+2. **Mod Paketleri/Shader’lar:** sonuçlar yüklendikten sonra aktif sekmeye 5 kez tıkla; sonuçlar kalmalı.
+3. **Sunucu ikonu:** bir sunucu ekle, ikon görününce uygulamayı kapat-aç; Sunucular’a girince ikon hemen görünmeli.
+4. **AesirMC (uzun sürüm):** kartta ve ayrıntıda metin kesilmeden tooltip/tam metin; ayrıntıda sağ üst kapatma düğmesi.
+5. **Sürüm seçici:** son kullanılandan ✕ ile çıkar, “Temizle”, “Kurulu” süzgeci, kullanılan sürümü kaldırmayı dene (engellenmeli), kullanılmayanı kaldır (dünyalar/profiller korunmalı).
+6. **Java:** Ayarlar → Java’da otomatik yönetimi kapat ve Java seçme; başlat butonu devre dışı kalıp “Java ayarları” göstermeli.
+7. **Tanılama:** Ayarlar → Launcher; 5 kez aç/kapat, açılış türü ve süreleri not et.
+8. **Tooltip:** ⋯ üzerinde beklerken profil düzenlemeyi aç; ipucu kalmamalı.
+9. **Bağımlılıklar:** Fabric API’ye bağlı iki mod kur, Fabric API’yi kaldırmayı/devre dışı bırakmayı dene (uyarı çıkmalı).
+
+## Testler
+`npm test` (Node 22.6+) tüm otomatik testleri çalıştırır; `npm test md` tek bir dosyayı seçer.

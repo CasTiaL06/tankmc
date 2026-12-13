@@ -1,9 +1,10 @@
 {
   "name": "tankclient",
-  "version": "0.1.7",
+  "version": "0.1.9",
   "description": "TankClient Minecraft Launcher",
   "main": "dist-electron/main.js",
   "scripts": {
+    "test": "node tests/run.mjs",
     "dev": "tsc -p electron && concurrently -k \"vite\" \"wait-on tcp:5173 && electron .\"",
     "build": "tsc -p electron && tsc --noEmit && vite build",
     "dist": "npm run build && electron-builder --win nsis portable --publish never",

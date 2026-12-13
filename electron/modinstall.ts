@@ -6,7 +6,7 @@ import { safeJoin } from './launchargs'
 import { readZip } from './zip'
 import type { ZipEntry } from './zip'
 
-export interface ModRec { projectId: string; versionId: string; title: string; version: string; file: string; icon: string | null; enabled: boolean; dep: boolean; pack?: boolean }
+export interface ModRec { projectId: string; versionId: string; title: string; version: string; file: string; icon: string | null; enabled: boolean; dep: boolean; pack?: boolean; needs?: string[] }
 export type CKind = 'shader' | 'resourcepack' | 'datapack'
 export interface ContentRec { kind: CKind; projectId: string; versionId: string; title: string; version: string; file: string; icon: string | null; world?: string }
 export interface Instance {
@@ -32,7 +32,7 @@ export function cleanInstance(x: any): Instance | null {
   if (!x || !ID.test(String(x.id)) || typeof x.name !== 'string' || !MC.test(String(x.mc)) || !LOADER_SET.includes(x.loader)) return null
   const mods: ModRec[] = (Array.isArray(x.mods) ? x.mods : []).filter((m: any) => m && ID.test(String(m.projectId)) && FILE.test(String(m.file))).slice(0, 2000).map((m: any) => ({
     projectId: m.projectId, versionId: String(m.versionId ?? '').slice(0, 64), title: String(m.title ?? m.file).slice(0, 80), version: String(m.version ?? '').slice(0, 40), file: m.file,
-    icon: img(m.icon), enabled: m.enabled !== false, dep: m.dep === true, pack: m.pack === true ? true : undefined }))
+    icon: img(m.icon), enabled: m.enabled !== false, dep: m.dep === true, pack: m.pack === true ? true : undefined, needs: Array.isArray(m.needs) ? m.needs.filter((x: unknown) => ID.test(String(x))).slice(0, 30) : undefined }))
   const content: ContentRec[] = (Array.isArray(x.content) ? x.content : []).filter((m: any) => m && CKINDS.includes(m.kind) && ID.test(String(m.projectId)) && ZIPF.test(String(m.file)) && (m.world === undefined || (typeof m.world === 'string' && !BADW.test(m.world) && m.world.length <= 64 && m.world !== '.' && m.world !== '..'))).slice(0, 500).map((m: any) => ({
     kind: m.kind, projectId: m.projectId, versionId: String(m.versionId ?? '').slice(0, 64), title: String(m.title ?? m.file).slice(0, 80), version: String(m.version ?? '').slice(0, 40), file: m.file, icon: img(m.icon), world: m.world }))
   const packFiles = (Array.isArray(x.packFiles) ? x.packFiles : []).filter((p: unknown) => typeof p === 'string' && p.length <= 300).slice(0, 3000) as string[]
@@ -111,12 +111,15 @@ async function add(c: Ctx, i: Instance, pid: string, ver: any, dep: boolean, w: 
   const buf = await c.api.getBytes(f.url, f.size); verifyHash(buf, f.hashes)
   const dir = modsDir(c, i); fs.mkdirSync(dir, { recursive: true })
   const dest = safeJoin(dir, f.name); fs.writeFileSync(dest, buf); w.files.push(dest)
-  i.mods.push({ projectId: pid, versionId: String(ver.id).slice(0, 64), title: title.slice(0, 80), version: String(ver.version_number ?? '').slice(0, 40), file: f.name, icon: img(p.icon_url), enabled: true, dep })
+  const needs = [...new Set((ver.dependencies ?? []).filter((d: any) => d.dependency_type === 'required' && ID.test(String(d.project_id))).map((d: any) => String(d.project_id)))] as string[]
+  i.mods.push({ projectId: pid, versionId: String(ver.id).slice(0, 64), title: title.slice(0, 80), version: String(ver.version_number ?? '').slice(0, 40), file: f.name, icon: img(p.icon_url), enabled: true, dep, needs: needs.length ? needs : undefined })
   w.titles.push(title)
   if (depth >= 4) return
   for (const d of ver.dependencies ?? []) {
     if (d.dependency_type !== 'required' || !ID.test(String(d.project_id)) || i.mods.some(m => m.projectId === d.project_id)) continue
-    const dv = d.version_id && ID.test(String(d.version_id)) ? await c.api.getJson('/version/' + d.version_id) : pickVersion(await versionsFor(c, i, d.project_id))
+    let dv = d.version_id && ID.test(String(d.version_id)) ? await c.api.getJson('/version/' + d.version_id) : null
+    // bağımlılığın belirttiği sürüm bu profille (Minecraft sürümü + yükleyici) uyumlu değilse uyumlu sürüm aranır; uyumsuz sürüm asla kurulmaz
+    if (!dv || dv.project_id !== d.project_id || !dv.game_versions?.includes(i.mc) || !dv.loaders?.includes(i.loader) || !dv.files?.length) dv = pickVersion(await versionsFor(c, i, d.project_id))
     if (!dv) throw new Error(`Gerekli bağımlılık (${d.project_id}) ${i.mc} / ${i.loader} ile uyumlu değil`)
     await add(c, i, d.project_id, dv, true, w, depth + 1)
   }
@@ -137,12 +140,17 @@ export const installMod = (c: Ctx, instId: string, pid: string, versionId?: stri
   return { installed: w.titles, instance: i }
 })
 const rec = (i: Instance, pid: string) => { const m = i.mods.find(x => x.projectId === pid); if (!m) throw new Error('Mod bu profilde kurulu değil'); return m }
-export const removeMod = (c: Ctx, instId: string, pid: string) => lock(async () => {
+// Bu modu gerektiren, etkin başka modlar (yalnızca 'needs' kaydı olanlar bilinir)
+export const dependentsOf = (i: Instance, pid: string) => i.mods.filter(x => x.projectId !== pid && x.enabled && x.needs?.includes(pid)).map(x => x.title)
+export class DependentsError extends Error { kind = 'dependents'; list: string[]; constructor(list: string[]) { super(`Bu mod şu modlar tarafından gerekli: ${list.join(', ')}. Yine de devam edersen bu modlar oyunda hata verebilir.`); this.list = list } }
+export const removeMod = (c: Ctx, instId: string, pid: string, force = false) => lock(async () => {
   const { l, i } = get(c, instId), m = rec(i, pid), p = safeJoin(modsDir(c, i), m.file)
+  const dep = dependentsOf(i, pid); if (dep.length && !force) throw new DependentsError(dep)
   fs.rmSync(p, { force: true }); fs.rmSync(p + '.disabled', { force: true }); i.mods = i.mods.filter(x => x !== m); commit(c, l); return { instance: i }
 })
-export const toggleMod = (c: Ctx, instId: string, pid: string) => lock(async () => {
+export const toggleMod = (c: Ctx, instId: string, pid: string, force = false) => lock(async () => {
   const { l, i } = get(c, instId), m = rec(i, pid), on = safeJoin(modsDir(c, i), m.file), off = on + '.disabled'
+  if (m.enabled) { const dep = dependentsOf(i, pid); if (dep.length && !force) throw new DependentsError(dep) }
   if (m.enabled) { if (fs.existsSync(on)) fs.renameSync(on, off) } else if (fs.existsSync(off)) fs.renameSync(off, on)
   m.enabled = !m.enabled; commit(c, l); return { instance: i }
 })

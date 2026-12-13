@@ -1,0 +1,35 @@
+import fs from 'fs'; import os from 'os'; import path from 'path'; import http from 'http'; import assert from 'assert'
+import { Downloads } from '@E/downloads.ts'
+import { readBody } from '@E/fetchbytes.ts'
+let n = 0; const ok = (m: string) => console.log(`OK ${++n}: ${m}`)
+let now = 1000, changes = 0; const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dl-')); const d = new Downloads(dir, () => changes++, () => now)
+const t = d.start('game', 'Minecraft 1.21.4'); t.expect(1000, 4); now = 3000; t.bytes(500)
+let x = d.list()[0]; assert.equal(x.state, 'active'); assert.equal(x.done, 500); assert.equal(x.total, 1000); assert.equal(Math.round(x.speed), 250); assert.equal(x.eta, 2)
+t.cached(200); t.fileDone(); x = d.list()[0]; assert.equal(x.done, 700); assert.equal(x.filesDone, 2); assert.equal(Math.round(x.speed), 250) // önbellekten gelen bayt hıza girmez
+now = 20000; x = d.list()[0]; assert.equal(x.speed, 0); assert.equal(x.eta, null)
+ok('ilerleme, hız (5 sn pencere), kalan süre; önbellekteki dosyalar hıza sayılmaz; durunca hız 0')
+t.finish(); x = d.list()[0]; assert.equal(x.state, 'done'); assert.equal(x.endedAt, 20000); t.bytes(999); t.fail('geç'); assert.equal(d.list()[0].done, 700); assert.equal(d.list()[0].state, 'done')
+ok('biten görev değişmez (sonradan gelen bayt/hata yok sayılır)')
+const c = d.start('mod', 'Mod'); c.expect(10, 1); assert.equal(c.signal.aborted, false); assert.equal(d.cancel(c.id), true)
+assert.equal(c.signal.aborted, true); assert.equal(c.cancelled, true); c.fail('x'); c.finish(); assert.equal(d.list().find(z => z.id === c.id)!.state, 'cancelled'); assert.equal(d.cancel(c.id), false); assert.equal(d.cancel('yok'), false)
+ok('iptal: sinyal tetiklenir, durum "cancelled" kalır, ikinci iptal/bilinmeyen kimlik false')
+const f = d.start('pack', 'Paket'); f.expect(5, 1); f.fail('Ağ hatası'); const fx = d.list()[0]; assert.equal(fx.state, 'error'); assert.equal(fx.error, 'Ağ hatası')
+const e = d.start('mod', 'Boş'); e.finish('Mod: zaten kurulu'); assert(!d.list().some(z => z.id === e.id))
+ok('hata kaydı; indirilecek bir şey olmayan mod görevi listeden silinir')
+const d2 = new Downloads(dir); const h = d2.list(); assert.equal(h.length, 3); assert.deepEqual(h.map(z => z.state).sort(), ['cancelled', 'done', 'error'])
+fs.writeFileSync(path.join(dir, 'downloads.json'), JSON.stringify([{ id: 'a', kind: 'game', title: 'T', state: 'active', done: 5 }, { id: 'b', kind: 'zzz', state: 'done' }, null]))
+const d3 = new Downloads(dir).list(); assert.equal(d3.length, 1); assert.equal(d3[0].state, 'error'); assert.match(d3[0].error!, /kapandı/)
+fs.writeFileSync(path.join(dir, 'downloads.json'), '{bozuk'); assert.deepEqual(new Downloads(dir).list(), [])
+ok('geçmiş diske yazılır ve geri yüklenir; yarım kalan "aktif" kayıt hata olur; geçersiz/bozuk dosya elenir')
+const a = d.start('game', 'Aktif'); d.clear(); assert.deepEqual(d.list().map(z => z.state), ['active']); a.finish()
+for (let i = 0; i < 40; i++) { const z = d.start('game', 'g' + i); z.expect(1); z.finish() } assert(d.list().length <= 31); assert(new Downloads(dir).list().length <= 30)
+ok('geçmişi temizle aktifleri korur; geçmiş en fazla 30 kayıtla sınırlı')
+// --- akışlı okuma
+const srv = http.createServer((_q, r) => { r.writeHead(200); let i = 0; const iv = setInterval(() => { r.write(Buffer.alloc(1000, i)); if (++i === 3) { clearInterval(iv); r.end() } }, 25) })
+await new Promise<void>(r => srv.listen(0, '127.0.0.1', () => r())); const url = `http://127.0.0.1:${(srv.address() as any).port}/`
+const seen: number[] = []; const buf = await readBody(await fetch(url), k => seen.push(k)); assert.equal(buf.length, 3000); assert.equal(seen.reduce((a, b) => a + b, 0), 3000); assert(seen.length >= 2)
+ok(`akışlı indirme: 3000 bayt, ilerleme ${seen.length} parçada bildirildi`)
+await assert.rejects(readBody(await fetch(url), undefined, 1500), /çok büyük/)
+const ac = new AbortController(); const p = fetch(url, { signal: ac.signal }).then(r => readBody(r, () => ac.abort())); await assert.rejects(p)
+ok('üst sınırı aşan dosya reddedilir; iptal (abort) akışı yarıda keser')
+srv.close()

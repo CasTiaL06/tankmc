@@ -19,6 +19,10 @@ import * as ct from './content'
 import * as jd from './javadetect'
 import { planTarget } from './launchtarget'
 import * as perf from './perf'
+import * as sicons from './srvicons'
+import * as vm from './vermgr'
+import { javaCheck } from './javacheck'
+import { performance } from 'perf_hooks'
 import * as pp from './profilepack'
 import * as li from './loaderinfo'
 import { PROVIDERS, providerFor, ContentProvider } from './provider'
@@ -40,13 +44,20 @@ let dlPending = false
 const dl = new Downloads(data.dir, () => { if (dlPending) return; dlPending = true; setTimeout(() => { dlPending = false; win?.webContents.send('downloads:update', dl.list()) }, 300) })
 function createWindow() {
   win = new BrowserWindow({
-    width: 1280, height: 800, minWidth: 820, minHeight: 560,
+    width: 1280, height: 800, minWidth: 820, minHeight: 560, show: false, // ilk kare çizilmeden gösterilmez (siyah/boş pencere oluşmaz)
     backgroundColor: '#08080a', frame: false, title: 'TankClient',
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true },
   })
   if (app.isPackaged) win.loadFile(path.join(__dirname, '../dist/index.html'))
   else win.loadURL('http://localhost:5173')
-  win.webContents.on('did-finish-load', () => applyZoom())
+  marks.windowCreated = performance.now()
+  win.webContents.on('did-finish-load', () => { applyZoom(); marks.loaded = performance.now() })
+  let shown = false
+  const showWin = () => { if (shown) return; shown = true; marks.shown = performance.now(); win.show(); win.webContents.invalidate() }
+  win.once('ready-to-show', () => { marks.readyToShow = performance.now(); showWin() })
+  setTimeout(showWin, 4000) // güvenlik ağı: ready-to-show gelmezse pencere yine de gösterilir
+  // Başka pencerelerin arkasında açılıp ilk kez öne gelen/küçültmeden dönen pencerede Chromium'un örtülü-pencere kareleri yenilenir (GPU hızlandırması açık kalır)
+  win.on('restore', () => win.webContents.invalidate()); win.on('focus', () => win.webContents.invalidate())
   // Güvenlik: yeni pencere açılamaz, uygulama dışına gezinilemez, izin istekleri reddedilir
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   win.webContents.on('will-navigate', (e: { preventDefault(): void }, url: string) => { if (!(app.isPackaged ? url.startsWith('file://') : url.startsWith('http://localhost:5173'))) e.preventDefault() })
@@ -64,10 +75,11 @@ ipcMain.handle('auth:login', async () => {
 ipcMain.handle('auth:cancel', () => auth.cancelLogin())
 ipcMain.handle('auth:logout', () => auth.logout())
 ipcMain.handle('game:versions', async () => { try { return { ok: true, versions: await game.listVersions() } } catch (e) { return { ok: false, error: 'Sürüm listesi alınamadı: ' + (e as Error).message } } })
-ipcMain.handle('game:play', (_e, id: unknown, address: unknown, profileId: unknown) => {
+ipcMain.handle('game:play', async (_e, id: unknown, address: unknown, profileId: unknown) => {
   if (game.busy()) return { ok: false, error: 'Oyun zaten hazırlanıyor veya çalışıyor.' }
   const plan = planTarget(mi.loadAll(mctx()), { profileId, version: id }) // profil ile istek uyuşmuyorsa hiçbir şey başlatılmaz
   if (!plan.ok) return { ok: false, error: plan.error }
+  const jc = await launchCheck(profileId, id); if (!jc.ok) return { ok: false, error: jc.message } // otomatik Java kapalıyken geçersiz/yetersiz Java ile başlatılmaz
   const version = plan.version, profileDir = plan.instId ? mi.profileDir(mctx(), plan.instId) : undefined, loader = plan.loader, loaderVersion = plan.loaderVersion, profileName = plan.name
   let cfg = settings.sanitize(settings.load(data.dir), maxRam())
   if (plan.instId) cfg = { ...cfg, ramMb: plan.ramMb ? Math.min(plan.ramMb, maxRam()) : cfg.ramMb, ...(plan.javaPath ? { javaAuto: false, javaPath: plan.javaPath } : {}) } // profile özel RAM ve Java ayarı genel ayarın yerine geçer
@@ -107,7 +119,14 @@ ipcMain.handle('settings:pick', async (_e, kind: unknown) => {
 })
 // Sunucu listesi: diskte servers.json; durum bilgisi doğrudan sunucudan okunur (sahte sayı yok).
 ipcMain.handle('servers:list', () => servers.load(data.dir))
-ipcMain.handle('servers:save', (_e, raw: unknown) => { const l = servers.sanitizeList(raw); servers.save(data.dir, l); return l })
+const srvKey = (address: string) => { const a = servers.parseAddress(address); return a ? sicons.iconKey(a.host, a.port) : '' }
+// Kayıtlı ikonlar: sunucu sorgusunu beklemeden, kartlar açılır açılmaz gösterilir
+ipcMain.handle('servers:icons', () => { const out: Record<string, string> = {}; for (const s of servers.load(data.dir)) { const k = srvKey(s.address), v = k ? sicons.loadIcon(data.dir, k) : null; if (v) out[s.id] = v } return out })
+ipcMain.handle('servers:save', (_e, raw: unknown) => {
+  const old = servers.load(data.dir), l = servers.sanitizeList(raw); servers.save(data.dir, l)
+  const keep = new Set(l.map(s => srvKey(s.address))); for (const s of old) { const k = srvKey(s.address); if (k && !keep.has(k)) sicons.removeIcon(data.dir, k) } // silinen sunucunun ikonu temizlenir
+  return l
+})
 const pingCache = new Map<string, { at: number; p: Promise<unknown> }>()
 // Aynı sunucu için 15 sn önbellek + eşzamanlı sorguların birleştirilmesi (sunucuya gereksiz yük bindirmez)
 ipcMain.handle('servers:ping', async (_e, address: unknown) => {
@@ -115,11 +134,12 @@ ipcMain.handle('servers:ping', async (_e, address: unknown) => {
   if (!a) return { online: false, error: 'Geçersiz adres' }
   const key = `${a.host}:${a.port ?? ''}`, hit = pingCache.get(key)
   if (hit && Date.now() - hit.at < 15_000) return hit.p
-  const p = ping(a.host, a.port); pingCache.set(key, { at: Date.now(), p }); if (pingCache.size > 60) pingCache.delete(pingCache.keys().next().value as string)
+  const p = ping(a.host, a.port).then(r => { if (r.online && r.favicon) sicons.saveIcon(data.dir, sicons.iconKey(a.host, a.port), r.favicon); return r }) // çevrimdışı sonuç mevcut ikonu silmez
+  pingCache.set(key, { at: Date.now(), p }); if (pingCache.size > 60) pingCache.delete(pingCache.keys().next().value as string)
   return p
 })
 // Mod kütüphanesi (Modrinth). Ağ ve dosya işlemleri yalnızca ana süreçte yapılır; renderer'a ham erişim verilmez.
-const h = (ch: string, fn: (...a: any[]) => unknown) => ipcMain.handle(ch, async (_e, ...a) => { try { return { ok: true, ...(await fn(...a) as object) } } catch (e) { return { ok: false, error: (e as Error).message, kind: (e as { kind?: string }).kind } } })
+const h = (ch: string, fn: (...a: any[]) => unknown) => ipcMain.handle(ch, async (_e, ...a) => { try { return { ok: true, ...(await fn(...a) as object) } } catch (e) { return { ok: false, error: (e as Error).message, kind: (e as { kind?: string }).kind, list: (e as { list?: string[] }).list } } })
 const mctx = () => ({ root: data.dir, api: { getJson: mr.getJson, postJson: mr.postJson, getBytes: (u: string) => mr.getBytes(u) } })
 // Açıklama çevirisi: ücretsiz MyMemory servisi, önbellekli ve günlük sınırlı; olmazsa özgün metin gösterilir
 const decode = (s: string) => s.replace(/&#39;|&apos;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&')
@@ -206,6 +226,22 @@ h('java:detect', async (force: unknown) => {
 })
 h('java:validate', async (p: unknown) => { const r = await jd.validate(p); if (!r.ok) throw new Error(r.error); return { info: r.info } })
 h('java:required', async (mc: unknown) => ({ req: await game.javaRequirement(String(mc)) }))
+const vdir = () => path.join(settings.load(data.dir).gameDir || path.join(app.getPath('userData'), 'minecraft'), 'versions')
+h('versions:info', async () => {
+  const insts = mi.loadAll(mctx()), ids = game.installedVersions(settings.load(data.dir).gameDir), out: { id: string; kind: string; mc: string; loader?: string; size: number; usedBy: string[] }[] = []
+  for (const id of ids) { const e = vm.parseEntry(id); out.push({ ...e, size: await vm.dirSize(path.join(vdir(), id)), usedBy: vm.usedBy(insts, e) }) }
+  return { list: out }
+})
+h('versions:plan', async (id: unknown) => ({ plan: await vm.plan(vdir(), String(id), mi.loadAll(mctx())) }))
+h('versions:remove', async (id: unknown) => vm.remove(vdir(), String(id), mi.loadAll(mctx()), game.busy()))
+// Başlatma ön kontrolü (arayüz butonu ve oyun başlatma aynı denetimi kullanır)
+const launchCheck = async (profileId: unknown, version: unknown) => {
+  const plan = planTarget(mi.loadAll(mctx()), { profileId, version }); if (!plan.ok) return { ok: false as const, code: 'target', message: plan.error }
+  const cfg = settings.sanitize(settings.load(data.dir), maxRam()), auto = plan.javaPath ? false : cfg.javaAuto, path2 = plan.javaPath ?? cfg.javaPath
+  let need: number | null = null; if (!auto) { try { need = (await game.javaRequirement(plan.version))?.major ?? null } catch { need = null } }
+  return javaCheck({ auto, javaPath: path2, need, mc: plan.version, fromProfile: !!plan.javaPath }, jd.validate)
+}
+h('launch:check', async (profileId: unknown, version: unknown) => ({ check: await launchCheck(profileId, version) }))
 h('game:installed', () => ({ ids: game.installedVersions(settings.load(data.dir).gameDir) }))
 h('prov:list', () => ({ providers: PROVIDERS }))
 h('mods:detail', (id: unknown, provider: unknown) => providerFor(provider, PROV).detail(String(id)))
@@ -263,8 +299,8 @@ h('mods:create', (n: unknown, mc: unknown, ld: unknown, lv: unknown) => mi.creat
 h('mods:delete', (id: unknown) => mi.deleteInstance(mctx(), String(id)))
 h('mods:versions', (k: unknown, p: unknown, i: unknown) => mi.listVersions(mctx(), k === 'pack' ? 'pack' : 'mod', String(p), i == null ? undefined : String(i)))
 h('mods:install', (i: unknown, p: unknown, v: unknown) => withTask('mod', 'Mod kuruluyor…', c => mi.installMod(c, String(i), String(p), v == null ? undefined : String(v)), r => `Mod: ${r.installed.join(', ') || 'zaten kurulu'}`))
-h('mods:uninstall', (i: unknown, p: unknown) => mi.removeMod(mctx(), String(i), String(p)))
-h('mods:toggle', (i: unknown, p: unknown) => mi.toggleMod(mctx(), String(i), String(p)))
+h('mods:uninstall', (i: unknown, p: unknown, force: unknown) => mi.removeMod(mctx(), String(i), String(p), force === true))
+h('mods:toggle', (i: unknown, p: unknown, force: unknown) => mi.toggleMod(mctx(), String(i), String(p), force === true))
 h('mods:check', (i: unknown) => mi.checkUpdates(mctx(), String(i)))
 h('mods:update', (i: unknown, p: unknown) => withTask('mod', 'Mod güncelleniyor…', c => mi.updateMod(c, String(i), String(p)), () => 'Mod güncellendi'))
 h('mods:installPack', (p: unknown, v: unknown) => withTask('pack', 'Mod paketi kuruluyor…', c => mi.installModpack(c, String(p), v == null ? undefined : String(v)), r => `Mod paketi: ${r.instance.name}`))
@@ -278,15 +314,19 @@ h('auth:skin', async () => ({ skin: await auth.getSkin() }))
 // Harici bağlantılar: yalnızca https, kimlik bilgisi yok, geçerli alan adı (onay penceresi arayüzde gösterilir)
 ipcMain.handle('app:open', (_e, u: unknown) => { try { const x = new URL(String(u)); if (x.protocol === 'https:' && !x.username && !x.password && x.hostname.includes('.') && String(u).length <= 2000) void shell.openExternal(x.href) } catch { /* geçersiz */ } })
 // Açılış süreleri ve bellek (gerçek ölçüm kullanıcının makinesinde)
-let bootMarked = false
-ipcMain.handle('perf:mark', () => { if (bootMarked) return; bootMarked = true; perf.addBoot(data.dir, readyAt, process.uptime() * 1000) })
+let bootDone = false
+ipcMain.handle('perf:mark', (_e, name: unknown) => {
+  if (name !== 'firstFrame' && name !== 'interactive') return
+  marks[name] = performance.now()
+  if (name === 'interactive' && !bootDone) { bootDone = true; const bm = Date.now() - os.uptime() * 1000; perf.addBoot(data.dir, app.getVersion(), Number.isFinite(bm) ? bm : null, marks) }
+})
 h('perf:get', () => {
   const boots = perf.loadBoots(data.dir), mem = (app.getAppMetrics() as { type: string; memory: { workingSetSize: number } }[]).map(m => ({ type: m.type, mb: Math.round(m.memory.workingSetSize / 1024) }))
-  return { boots, summary: perf.summarize(boots), mem, totalMb: mem.reduce((a, b) => a + b.mb, 0) }
+  return { boots, summary: perf.summarize(boots), mem, totalMb: mem.reduce((a, b) => a + b.mb, 0), ver: app.getVersion() }
 })
-let readyAt = 0
+const marks: Record<string, number> = {}
 app.whenReady().then(() => {
-  readyAt = process.uptime() * 1000
+  marks.ready = performance.now()
   if (data.migrationError) dialog.showErrorBox('TankClient', `Eski veriler (TANKmc) yeni klasöre kopyalanamadı. Eski klasörün yerinde duruyor, hiçbir veri silinmedi.\n\n${data.migrationError}`)
   applyLogin()
   Menu.setApplicationMenu(null) // Alt tuşuyla açılan varsayılan menü çubuğu kaldırıldı

@@ -13,11 +13,15 @@ type Tb = typeof TABS[number]
 const RES = ['1280x720', '1600x900', '1920x1080', '2560x1440']
 const Row = ({ t, s, children, col, wide }: { t: string; s?: ReactNode; children?: ReactNode; col?: boolean; wide?: boolean }) =>
   <div className={'set' + (col ? ' col' : '') + (wide ? ' wide' : '')}><div className="sttl">{t}{s && <small>{s}</small>}</div>{children}</div>
+const sec = (ms: number) => `${(ms / 1000).toFixed(2)} sn`
+const BT: Record<string, string> = { first: 'İlk açılış', 'after-reboot': 'Yeniden başlatma sonrası ilk açılış', normal: 'Normal açılış', unknown: 'Tür belirlenemedi' }
+const MT: Record<string, string> = { Browser: 'Ana süreç', Tab: 'Arayüz (renderer)', GPU: 'GPU', Utility: 'Yardımcı süreç' }
+const STG: [string, string][] = [['ready', 'Uygulama hazır'], ['windowCreated', 'Pencere oluşturuldu'], ['firstFrame', 'İlk görünür kare'], ['readyToShow', 'Pencere gösterime hazır'], ['loaded', 'Sayfa yüklendi'], ['interactive', 'Kullanıma hazır']]
 const mb = (n: number) => +(n / 1024).toFixed(1)
 
 export default function Settings({ upd, g, t }: { upd: Upd; g: Game; t: Target }) {
   const api = window.tank?.settings
-  const [tab, setTab] = useState<Tb>('Oyun')
+  const [tab, setTab] = useState<Tb>(() => { try { const x = localStorage.getItem('tc.settab'); localStorage.removeItem('tc.settab'); return (TABS as readonly string[]).includes(x ?? '') ? (x as Tb) : 'Oyun' } catch { return 'Oyun' } })
   const [s, setS] = useState<AppSettings | null>(null), [maxRam, setMaxRam] = useState(16384), [defDir, setDefDir] = useState(''), [total, setTotal] = useState(16384)
   const [javas, setJavas] = useState<JavaInfo[] | null>(null), [need, setNeed] = useState<number | null>(null), [jerr, setJerr] = useState(''), [perf, setPerf] = useState<Extract<Awaited<ReturnType<NonNullable<typeof window.tank>['perf']['get']>>, { ok: true }> | null>(null)
   const timer = useRef<number>()
@@ -31,7 +35,7 @@ export default function Settings({ upd, g, t }: { upd: Upd; g: Game; t: Target }
   useEffect(() => { if (tab === 'Launcher') window.tank?.perf.get().then(r => { if (r.ok) setPerf(r) }) }, [tab])
   if (!api) return <section className="view on"><PageHead title="Ayarlar" sub="Ayarlar yalnızca masaüstü uygulamasında kullanılabilir." /></section>
   if (!s) return <section className="view on"><PageHead title="Ayarlar" sub="Yükleniyor…" /><Skeleton h={90} r={14} /></section>
-  const up = (p: Partial<AppSettings>) => { const n = { ...s, ...p }; setS(n); clearTimeout(timer.current); timer.current = window.setTimeout(() => { void api.set(n) }, 300) }
+  const up = (p: Partial<AppSettings>) => { const n = { ...s, ...p }; setS(n); clearTimeout(timer.current); timer.current = window.setTimeout(() => { void api.set(n).then(() => window.dispatchEvent(new Event('tc:settings'))) }, 300) }
   const pickDir = async () => { const p = await api.pick('folder'); if (p) up({ gameDir: p }) }
   const useJava = (path: string) => { setJerr(''); up({ javaAuto: false, javaPath: path }) }
   const browse = async () => { const p = await api.pick('java'); if (!p) return; const r = await window.tank!.java.validate(p); if (r.ok) { setJavas(l => (l && !l.some(x => x.path === p) ? [...l, r.info] : l)); useJava(p) } else setJerr(r.error) }
@@ -81,10 +85,17 @@ export default function Settings({ upd, g, t }: { upd: Upd; g: Game; t: Target }
           <Row t="Güncellemeler" s={upd.statusText}><button className="btn g" disabled={upd.state.phase === 'checking' || upd.state.phase === 'downloading' || !upd.state.repoSet} onClick={() => void upd.check()}>ŞİMDİ KONTROL ET</button></Row>
           <Row t="Oyun açılınca küçült" s="Oyun kapanınca launcher geri gelir"><Toggle on={s.minimizeOnLaunch} onChange={v => up({ minimizeOnLaunch: v })} label="Oyun açılınca küçült" /></Row>
           <Row t="Windows ile başlat" s={upd.state.mode === 'portable' ? 'Taşınabilir (portable) sürümde desteklenmez; kurulumlu sürümde çalışır' : 'Bilgisayar açılınca TankClient kendiliğinden başlar'}>{upd.state.mode === 'portable' ? <Toggle on={false} onChange={() => {}} label="Windows ile başlat" disabled /> : <Toggle on={s.startWithWindows} onChange={v => up({ startWithWindows: v })} label="Windows ile başlat" />}</Row>
-          <Row t="Tanılama: bellek ve açılış süresi" s="Bu bilgisayarda ölçülen gerçek değerler (son 20 açılış). Hiçbir veri gönderilmez." col wide>
+          <Row t="Tanılama: açılış süreleri ve bellek" s="Bu bilgisayarda ölçülen gerçek değerler (son 20 açılış, yalnızca yerelde). Süreler uygulamanın başlangıcından ilgili aşamaya kadar monotonic saatle ölçülür; hiçbir veri gönderilmez." col wide>
             {!perf && <Skeleton h={60} r={12} />}
-            {perf && <><div className="chips"><span>Toplam bellek: {perf.totalMb} MB</span>{perf.mem.map((m, i) => <span key={i}>{m.type === 'Tab' ? 'Arayüz' : m.type === 'Browser' ? 'Ana süreç' : m.type === 'GPU' ? 'GPU' : m.type}: {m.mb} MB</span>)}</div>
-              <div className="chips">{(['cold', 'warm'] as const).map(k => perf.summary[k] ? <span key={k}>{k === 'cold' ? 'Soğuk açılış (tahmini)' : 'Sıcak açılış'}: ort. {(perf.summary[k]!.avg / 1000).toFixed(1)} sn · en az {(perf.summary[k]!.min / 1000).toFixed(1)} · en çok {(perf.summary[k]!.max / 1000).toFixed(1)} ({perf.summary[k]!.n} ölçüm)</span> : null)}{!perf.boots.length && <span>Henüz açılış kaydı yok</span>}</div>
+            {perf && <>{!perf.boots.length ? <p className="st" style={{ margin: 0 }}>Henüz açılış kaydı yok.</p> : <>
+              <div className="diag"><div><span>Son açılış</span><b>{perf.summary.last ? sec(perf.summary.last.total) : '—'}</b><small>{perf.summary.last ? BT[perf.summary.last.type] : ''}</small></div>
+                <div><span>İlk ölçüm</span><b>{perf.summary.first ? sec(perf.summary.first.total) : '—'}</b><small>{perf.summary.first ? 'Bu veri dizinindeki ilk açılış' : 'kayıt yok'}</small></div>
+                <div><span>Son normal açılış</span><b>{perf.summary.lastNormal ? sec(perf.summary.lastNormal.total) : '—'}</b><small>{perf.summary.normal ? `ort. ${sec(perf.summary.normal.avg)} · ${perf.summary.normal.n} ölçüm` : ''}</small></div>
+                <div><span>Yeniden başlatma sonrası ilk</span><b>{perf.summary.lastAfterReboot ? sec(perf.summary.lastAfterReboot.total) : '—'}</b><small>{perf.summary.afterReboot ? `ort. ${sec(perf.summary.afterReboot.avg)} · ${perf.summary.afterReboot.n} ölçüm` : 'henüz yok'}</small></div></div>
+              {perf.summary.last && <div className="chips">{STG.filter(([k]) => perf.summary.last!.stages[k] !== undefined).map(([k, l]) => <span key={k}>{l}: {sec(perf.summary.last!.stages[k])}</span>)}<span>Sürüm {perf.summary.last.ver || perf.ver}</span></div>}
+              <p className="st" style={{ margin: 0 }}>Açılış türü yalnızca güvenilir şekilde belirlenebildiğinde yazılır. Windows “Hızlı Başlatma” açıkken kapat-aç, yeniden başlatma sayılmayabilir.</p></>}
+              <div className="chips"><span>Bellek (Electron, çalışma kümesi): {perf.totalMb} MB</span>{perf.mem.map((m, i) => <span key={i}>{MT[m.type] ?? m.type}: {m.mb} MB</span>)}</div>
+              <p className="st" style={{ margin: 0 }}>Bu değerler Electron’un süreç ölçümüdür; Windows Görev Yöneticisi’ndeki “Bellek (etkin özel çalışma kümesi)” ile aynı metrik değildir, doğrudan karşılaştırma.</p>
               <button className="btn g sm" style={{ alignSelf: 'flex-start' }} onClick={() => window.tank?.perf.get().then(r => { if (r.ok) setPerf(r) })}><Ic n="refresh" size={13} /> Yenile</button></>}</Row></>}
       </div>
     </section>

@@ -9,6 +9,7 @@ import type { Opt } from '../components/ui'
 import { CAT_TR, DEP_TR, LN, SIDE } from '../lib/labels'
 import { LruCache } from '../lib/searchcache'
 import { latest } from '../lib/latest'
+import { listStatus } from '../lib/listState'
 import { openLink } from '../lib/links'
 import type { Game } from '../lib/useGame'
 import type { Profiles } from '../lib/useProfiles'
@@ -99,7 +100,7 @@ function Detail({ g, hit, kind, inst, insts, toast, onClose, onInst, onPack, onS
           <div className="chips">{proj.categories.filter(c => CAT_TR[c]).map(c => <span key={c}>{CAT_TR[c]}</span>)}</div></div>}
         {tab === 'sur' && <div className="dpane">
           <div className="seg2" role="radiogroup" aria-label="Sürüm görünümü"><button role="radio" aria-checked={mode === 'compat'} className={mode === 'compat' ? 'on' : ''} onClick={() => setMode('compat')}>Uyumlu sürümler ({compat.s === 'ok' ? compat.total : '…'})</button><button role="radio" aria-checked={mode === 'all'} className={mode === 'all' ? 'on' : ''} onClick={() => setMode('all')}>Tüm sürümler ({proj.versions.length})</button></div>
-          <div className="vfil"><div className="srch sm"><Ic n="search" size={14} /><input value={f.q} onChange={e => setF({ ...f, q: e.target.value })} placeholder="Sürüm numarası ara…" aria-label="Sürüm ara" /></div>
+          <div className="vfil"><div className="srch sm"><Ic n="search" size={14} /><input value={f.q} onChange={e => setF({ ...f, q: e.target.value })} placeholder="Sürüm ara…" aria-label="Sürüm ara" /></div>
             <Select className="sm" value={f.mc} options={mcOpts} onChange={v => setF({ ...f, mc: v })} searchable minWidth={200} />{kind === 'mod' && <Select className="sm" value={f.loader} options={ldOpts} onChange={v => setF({ ...f, loader: v })} />}
             <Select className="sm" value={f.type} options={[{ value: '', label: 'Tüm türler' }, { value: 'release', label: 'Kararlı' }, { value: 'beta', label: 'Beta' }, { value: 'alpha', label: 'Alfa' }]} onChange={v => setF({ ...f, type: v })} /></div>
           {mode === 'compat' && compat.s === 'ok' && !compat.total && <Empty icon="info" title="Uyumlu sürüm yok" text="“Tüm sürümler”e geçerek diğer sürümleri inceleyebilirsin." />}
@@ -158,8 +159,13 @@ function Installed({ inst, toast, put }: { inst: Inst; toast: (m: string) => voi
     toast(n ? `${n} güncelleme var.` : f ? `${f} öğe kontrol edilemedi; kalanlar güncel.` : 'Her şey güncel.')
   }
   const updMod = async (m: ModRec) => { setBusy(m.projectId); const r = await t.mods.update(inst.id, m.projectId); setBusy(null); if (r.ok) { put(r.instance); setUpd(u => u.filter(x => x.projectId !== m.projectId)) } else toast(r.error) }
-  const togMod = async (m: ModRec) => { const r = await t.mods.toggle(inst.id, m.projectId); if (r.ok) put(r.instance); else toast(r.error) }
-  const rmMod = async (m: ModRec) => { if (!(await confirmDialog({ title: `“${m.title}” kaldırılsın mı?`, text: 'Mod dosyası profilden silinir.', ok: 'Kaldır', danger: true }))) return; const r = await t.mods.uninstall(inst.id, m.projectId); if (r.ok) put(r.instance); else toast(r.error) }
+  const withDeps = async (m: ModRec, verb: string, call: (force: boolean) => ReturnType<typeof t.mods.toggle>) => {
+    let r = await call(false)
+    if (!r.ok && r.kind === 'dependents') { if (!(await confirmDialog({ title: `“${m.title}” ${verb}?`, text: `${r.list?.join(', ')} bu modu gerektiriyor. Devam edersen bu modlar oyunda hata verebilir.`, ok: 'Yine de devam et', danger: true }))) return; r = await call(true) }
+    if (r.ok) put(r.instance); else toast(r.error)
+  }
+  const togMod = (m: ModRec) => withDeps(m, m.enabled ? 'devre dışı bırakılsın mı' : 'etkinleştirilsin mi', f => t.mods.toggle(inst.id, m.projectId, f))
+  const rmMod = async (m: ModRec) => { if (!(await confirmDialog({ title: `“${m.title}” kaldırılsın mı?`, text: 'Mod dosyası profilden silinir.', ok: 'Kaldır', danger: true }))) return; await withDeps(m, 'kaldırılsın mı', f => t.mods.uninstall(inst.id, m.projectId, f)) }
   const same = (a: { kind: string; projectId: string; world?: string }, c: ContentRec) => a.kind === c.kind && a.projectId === c.projectId && a.world === c.world
   const updCont = async (c: ContentRec) => { setBusy(c.projectId + c.kind); const r = await t.cont.update(inst.id, c.kind, c.projectId, c.world); setBusy(null); if (r.ok) { put(r.instance); setCu(u => u.filter(x => !same(x, c))) } else toast(r.error) }
   const rmCont = async (c: ContentRec) => { if (!(await confirmDialog({ title: `“${c.title}” kaldırılsın mı?`, ok: 'Kaldır', danger: true }))) return; const r = await t.cont.remove(inst.id, c.kind, c.projectId, c.world); if (r.ok) put(r.instance); else toast(r.error) }
@@ -198,25 +204,27 @@ export default function ModLibrary({ toast, g, p, query }: { toast: (m: string) 
   const inst = insts?.find(i => i.id === selId) ?? insts?.[0]
   const [tab, setTab] = useState<Tab>('mod'), [view, setViewS] = useState<View>(saved.mod ?? DEF)
   const [hits, setHits] = useState<ModHit[]>([]), [total, setTotal] = useState(0), [loading, setLoading] = useState(true), [err, setErr] = useState<{ msg: string; kind?: string } | null>(null), [cats, setCats] = useState<string[]>([])
-  const [detail, setDetail] = useState<ModHit | null>(null), [form, setForm] = useState(false), [provs, setProvs] = useState<ProviderInfo[]>([]), [, setTr] = useState(0), [hitsQ, setHitsQ] = useState('')
+  const [hitsKey, setHitsKey] = useState(''), [detail, setDetail] = useState<ModHit | null>(null), [form, setForm] = useState(false), [provs, setProvs] = useState<ProviderInfo[]>([]), [, setTr] = useState(0), [hitsQ, setHitsQ] = useState('')
   const seq = useRef(latest()), hold = useRef<HTMLElement | null>(null)
   const setView = (v: Partial<View>) => setViewS(o => { const n = { ...o, ...v }; saved[tab] = n; return n })
   useEffect(() => { window.tank?.prov.list().then(r => { if (r.ok) setProvs(r.providers) }) }, [])
-  useEffect(() => () => { const m = document.querySelector('main'); if (m) scrolls[tabRef.current] = m.scrollTop }, [])
+  useEffect(() => () => { const m = document.querySelector('.body'); if (m) scrolls[tabRef.current] = m.scrollTop }, [])
   const tabRef = useRef<Tab>('mod'); tabRef.current = tab
-  const switchTab = (k: Tab) => { const m = document.querySelector('main'); if (m) scrolls[tab] = m.scrollTop; saved[tab] = view; setTab(k); setViewS(saved[k] ?? DEF); setHits([]); setErr(null); requestAnimationFrame(() => { const mm = document.querySelector('main'); if (mm) mm.scrollTop = scrolls[k] ?? 0 }) }
+  const switchTab = (k: Tab) => { if (k === tab) return; const m = document.querySelector('.body'); // aktif sekmeye tekrar tıklamak hiçbir şeyi sıfırlamaz
+ if (m) scrolls[tab] = m.scrollTop; saved[tab] = view; setTab(k); setViewS(saved[k] ?? DEF); setHits([]); setErr(null); requestAnimationFrame(() => { const mm = document.querySelector('.body'); if (mm) mm.scrollTop = scrolls[k] ?? 0 }) }
   useEffect(() => { if (query?.q) { saved.mod = { ...(saved.mod ?? DEF), q: query.q, cat: '' }; setTab('mod'); setViewS(saved.mod) } }, [query?.n])
   useEffect(() => { if (tab === 'installed' || !api) return; const c = catCache.get(tab); if (c) { setCats(c); return } setCats([]); api.categories(tab).then(r => { if (r.ok) { const v = r.categories.filter(x => CAT_TR[x]); catCache.set(tab, v); setCats(v) } }) }, [tab])
   const scope = view.compat && tab !== 'modpack' && inst ? `${inst.mc}|${tab === 'mod' ? inst.loader : ''}` : ''
   const key = `${tab}|${view.q}|${view.cat}|${view.sort}|${scope}`
   const run = (offset: number, force = false) => {
     if (!api || tab === 'installed') return
+    const rk = key
     const cur = seq.current.begin(), c = view.compat && tab !== 'modpack' ? inst : undefined
     api.search({ query: view.q, type: tab, mc: c?.mc, loader: c && tab === 'mod' && c.loader !== 'vanilla' ? c.loader : undefined, category: view.cat || undefined, sort: view.sort, offset, provider: 'modrinth' }).then(r => {
       if (!cur()) return // geç gelen eski yanıt yeni sonuçların üzerine yazmaz
       setLoading(false)
       if (!r.ok) { setErr({ msg: r.error, kind: r.kind }); return }
-      setErr(null); setTotal(r.total); setHitsQ(view.q)
+      setErr(null); setTotal(r.total); setHitsQ(view.q); setHitsKey(rk)
       if (offset) setHits(h => { const n = [...h, ...r.hits]; searchCache.set(key, { hits: n, total: r.total }); return n }); else { setHits(r.hits); searchCache.set(key, { hits: r.hits, total: r.total }) }
     })
     void force
@@ -224,7 +232,7 @@ export default function ModLibrary({ toast, g, p, query }: { toast: (m: string) 
   useEffect(() => {
     if (tab === 'installed') return
     const hit = searchCache.get(key)
-    if (hit) { setHits(hit.v.hits); setTotal(hit.v.total); setHitsQ(view.q); setLoading(false); setErr(null); if (hit.fresh) return } else setLoading(true)
+    if (hit) { setHits(hit.v.hits); setTotal(hit.v.total); setHitsQ(view.q); setHitsKey(key); setLoading(false); setErr(null); if (hit.fresh) return } else setLoading(true)
     const delay = hit ? 0 : view.q ? 180 : 0 // yazarken kısa bekleme; sekme/kategori/sıralama değişiminde bekleme yok
     const tm = setTimeout(() => run(0), delay); return () => clearTimeout(tm)
   }, [key])
@@ -244,6 +252,7 @@ export default function ModLibrary({ toast, g, p, query }: { toast: (m: string) 
   const spot = tab !== 'installed' && !view.q && !view.cat && view.sort === 'relevance' ? shown[0] : null
   const rest = spot ? shown.slice(1) : shown, tr = (d: string) => trCache.get(d) ?? d
   const catOpts: Opt[] = [{ value: '', label: 'Tüm kategoriler' }, ...cats.map(c => ({ value: c, label: CAT_TR[c] }))]
+  const ls = listStatus({ err: !!err, loading, hitsKey, key, shown: shown.length })
   const iopts: Opt[] = (insts ?? []).map(i => ({ value: i.id, label: i.name, hint: `${i.mc} · ${LN[i.loader] ?? i.loader}` }))
   return (
     <section className="view on mlib">
@@ -266,10 +275,10 @@ export default function ModLibrary({ toast, g, p, query }: { toast: (m: string) 
         <div className={'results' + (loading && shown.length ? ' busy' : '')} aria-busy={loading}>
           {loading && <div className="lbar" aria-hidden="true" />}
           {err && <ErrorState title={err.kind === 'network' ? 'İnternet bağlantısı yok' : err.kind === 'ratelimit' ? 'İstek sınırına ulaşıldı' : 'Sonuçlar alınamadı'} text={err.kind === 'network' ? 'Modrinth’e ulaşılamıyor. Bağlantını kontrol edip tekrar dene.' : err.msg} onRetry={() => { setErr(null); setLoading(true); run(0, true) }} />}
-          {!err && loading && !shown.length && Array.from({ length: 6 }, (_, i) => <div key={i} className="mrow2 skl"><Skeleton w={56} h={56} r={12} /><div className="mbody"><Skeleton w="40%" h={14} /><Skeleton w="90%" h={12} /><Skeleton w="30%" h={12} /></div></div>)}
+          {ls === 'skeleton' && Array.from({ length: 6 }, (_, i) => <div key={i} className="mrow2 skl"><Skeleton w={56} h={56} r={12} /><div className="mbody"><Skeleton w="40%" h={14} /><Skeleton w="90%" h={12} /><Skeleton w="30%" h={12} /></div></div>)}
           {!err && spot && <FeaturedCard h={spot} desc={tr(spot.desc)} installed={!!markOf(spot)} onOpen={() => setDetail(spot)} />}
           {!err && rest.map(h => <Row key={h.id} h={h} desc={tr(h.desc)} mark={markOf(h)} onOpen={setDetail} />)}
-          {!err && !loading && !shown.length && <Empty icon="search" title="Sonuç bulunamadı" text={view.compat && tab !== 'modpack' && inst ? 'Uyumluluk filtresini kapatmayı veya aramayı değiştirmeyi dene.' : 'Aramayı veya kategoriyi değiştir.'} action={view.compat && tab !== 'modpack' && inst ? <button className="btn g" onClick={() => setView({ compat: false })}>Uyumluluk filtresini kapat</button> : undefined} />}
+          {ls === 'empty' && <Empty icon="search" title="Sonuç bulunamadı" text={view.compat && tab !== 'modpack' && inst ? 'Uyumluluk filtresini kapatmayı veya aramayı değiştirmeyi dene.' : 'Aramayı veya kategoriyi değiştir.'} action={view.compat && tab !== 'modpack' && inst ? <button className="btn g" onClick={() => setView({ compat: false })}>Uyumluluk filtresini kapat</button> : undefined} />}
           {!err && !loading && shown.length > 0 && hits.length < total && <button className="btn g" style={{ width: '100%' }} onClick={() => run(hits.length)}>DAHA FAZLA YÜKLE ({hits.length}/{total})</button>}
           {!err && <p className="st fnote">Açıklamalar otomatik çevrilir (Ayarlar → Görünüm’den kapatılabilir); çeviri hatalı olabilir. “En çok takip edilen” sıralaması takipçi sayısına dayanır.</p>}
         </div></>)}

@@ -5,3 +5,6 @@ export const getFavs = () => read('tc.favv')
 export const toggleFav = (id: string) => { const f = getFavs(), n = f.includes(id) ? f.filter(x => x !== id) : [id, ...f].slice(0, 30); write('tc.favv', n); return n }
 export const getRecents = () => read('tc.recv')
 export const pushRecent = (id: string) => write('tc.recv', [id, ...read('tc.recv').filter(x => x !== id)].slice(0, 6))
+// Son kullanılanlar: tek sürümü çıkarma / tümünü temizleme (sürüm dosyalarına dokunmaz; favorilerden bağımsız)
+export const removeRecent = (id: string) => write('tc.recv', read('tc.recv').filter(x => x !== id))
+export const clearRecents = () => write('tc.recv', [])

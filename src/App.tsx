@@ -34,7 +34,7 @@ export default function App() {
   useEffect(() => { document.body.classList.toggle('gaming', g.live) }, [g.live]) // oyun açıkken arayüz animasyonları durur (oyuna CPU/GPU kalsın)
   useEffect(() => { if (page !== 'packs') setSearch(undefined) }, [page]) // eski arama, Mod Kütüphanesi'ne sonradan girince geri gelmesin
   const pw: typeof p = { ...p, setSelId: id => t.selectProfile(id) } // her profil seçimi başlatma hedefini de günceller
-  useEffect(() => { requestAnimationFrame(() => requestAnimationFrame(() => { void window.tank?.perf.mark() })) }, []) // ilk çizimden sonra açılış süresi kaydedilir
+  useEffect(() => { requestAnimationFrame(() => requestAnimationFrame(() => { void window.tank?.perf.mark('interactive') })) }, []) // ilk çizimden sonra açılış süresi kaydedilir
   const idx = NAV.findIndex(n => n[0] === page)
   const us = upd.state
   const notices: Notice[] = [

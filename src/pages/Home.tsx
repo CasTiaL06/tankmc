@@ -6,6 +6,7 @@ import type { Target } from '../lib/useTarget'
 import type { Profiles } from '../lib/useProfiles'
 import { ICONS } from '../lib/icons'
 import { LN } from '../lib/labels'
+import { FallbackIcon } from '../components/FeaturedCard'
 import VersionPicker from '../components/VersionPicker'
 import { Ic, Select } from '../components/ui'
 import type { Opt } from '../components/ui'
@@ -21,7 +22,7 @@ function Featured({ go }: { go: (p: Page) => void }) {
   return (<>
     <h2 className="sec">Öne çıkanlar<a className="lnk" style={{ marginLeft: 'auto', textTransform: 'none', letterSpacing: 0 }} onClick={() => go('packs')}>Tümünü gör →</a></h2>
     <div className="grid">{hits.map(h => (
-      <div className="card" key={h.id}><div className="cv"><span className="ld">Mod</span>{(h.cover ?? h.icon) && <img alt="" src={(h.cover ?? h.icon) as string} />}</div>
+      <div className="card" key={h.id}><div className="cv"><span className="ld">Mod</span>{h.cover ? <img alt="" src={h.cover} loading="lazy" decoding="async" /> : <div className="fbg fall"><FallbackIcon src={h.icon} /></div>}</div>
         <div className="cb"><h3>{h.title}</h3><p>{h.desc}</p><div className="meta"><div className="chips"><span>⬇ {compact.format(h.downloads)}</span><span>{h.author}</span></div><button className="btn g" onClick={() => go('packs')}>Kütüphane</button></div></div></div>))}</div>
   </>)
 }
@@ -40,10 +41,11 @@ export default function Home({ go, g, t, p, onNewProfile }: { go: (p: Page) => v
           <h2>Minecraft’ta<span>Yeni Bir Deneyim</span></h2>
           <p className="st" style={{ margin: 0 }}>Vanilla, modlu veya hazır mod paketiyle oyna; profilini ya da sürümünü seç.</p>
           <div className="row hrow">
-            <button className="play" onClick={() => t.play()} disabled={g.busy || t.loading}><Ic n="play" size={18} />{g.live ? 'OYUN AÇIK' : g.busy ? 'HAZIRLANIYOR' : 'OYUNA BAŞLA'}</button>
+            <button className="play" onClick={() => t.play()} disabled={g.busy || t.loading || t.blocked}><Ic n="play" size={18} />{g.live ? 'OYUN AÇIK' : g.busy ? 'HAZIRLANIYOR' : 'OYUNA BAŞLA'}</button>
             <Select value={cur} options={opts} disabled={g.busy} title="Ne başlatılsın?" minWidth={260} className="hsel" onChange={v => { if (v === 'v') t.selectVanilla(); else t.selectProfile(v.slice(2)) }} />
             {t.r.kind === 'vanilla' && <VersionPicker all={g.all} value={g.ver} onChange={v => { g.setVer(v); t.selectVanilla(v) }} disabled={g.busy} />}
           </div>
+          {t.check && !t.check.ok && <div className="cmsg bad hmsg"><Ic n="warn" size={15} /><span>{t.check.message}</span><button className="btn g sm" onClick={() => { try { localStorage.setItem('tc.settab', 'Java') } catch { /* yok say */ } go('settings') }}>Java ayarları</button></div>}
           <div className="chips hsum"><span>{t.loading ? 'Yükleniyor…' : t.summary}</span><span className={t.ready === 'ready' ? 'ok' : ''}>{t.loading ? '' : t.ready === 'ready' ? 'Hazır' : t.ready === 'download' ? 'İlk başlatmada indirilecek' : 'İlk başlatmada denetlenecek'}</span></div>
         </div>
         <div className="stats">
@@ -54,7 +56,7 @@ export default function Home({ go, g, t, p, onNewProfile }: { go: (p: Page) => v
       <h2 className="sec">Hızlı işlemler</h2>
       <div className="qa">
         {tiles.map(([n, ic, fn]) => <button key={n} className="qt" onClick={fn}><svg viewBox="0 0 24 24" dangerouslySetInnerHTML={{ __html: ICONS[ic] }} />{n}</button>)}
-        <div className="qt qlast"><div><span className="st">Son oynanan</span><b>{g.last ?? 'Henüz oynanmadı'}</b></div><button className="btn" disabled={g.busy || t.loading} onClick={() => t.play()}>DEVAM ET</button></div>
+        <div className="qt qlast"><div><span className="st">Son oynanan</span><b>{g.last ?? 'Henüz oynanmadı'}</b></div><button className="btn" disabled={g.busy || t.loading || t.blocked} onClick={() => t.play()}>{g.last ? 'DEVAM ET' : 'BAŞLAT'}</button></div>
       </div>
       <Featured go={go} />
     </section>

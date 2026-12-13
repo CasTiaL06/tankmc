@@ -118,9 +118,16 @@ export function Toggle({ on, onChange, label, disabled }: { on: boolean; onChang
 // ---------- Tip (ipucu) ----------
 export function Tip({ text, children }: { text: string; children: ReactNode }) {
   const [p, setP] = useState<{ x: number; y: number; up: boolean } | null>(null), el = useRef<HTMLSpanElement | null>(null), t = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const show = () => { t.current = setTimeout(() => { const r = el.current?.getBoundingClientRect(); if (r) setP({ x: clamp(r.left + r.width / 2, 90, window.innerWidth - 90), y: r.top > 48 ? r.top - 8 : r.bottom + 8, up: r.top > 48 }) }, 350) }
-  const hide = () => { if (t.current) clearTimeout(t.current); setP(null) }
+  const hide = () => { if (t.current) clearTimeout(t.current); t.current = null; setP(null) }
+  const show = () => { if (t.current) clearTimeout(t.current); t.current = setTimeout(() => { const r = el.current?.getBoundingClientRect(); if (r) setP({ x: clamp(r.left + r.width / 2, 90, window.innerWidth - 90), y: r.top > 48 ? r.top - 8 : r.bottom + 8, up: r.top > 48 }) }, 350) }
   useEffect(() => hide, [])
+  // Görünürken: tıklama, tuş, kaydırma, pencere odağı kaybı, modal açılışı veya sekme gizlenmesi ipucunu hemen kapatır
+  useEffect(() => {
+    if (!p) return
+    const off = () => hide(), vis = () => { if (document.hidden) hide() }, opts = { capture: true, passive: true } as AddEventListenerOptions
+    window.addEventListener('pointerdown', off, true); window.addEventListener('keydown', off, true); window.addEventListener('scroll', off, opts); window.addEventListener('blur', off); window.addEventListener('tc:overlay', off); document.addEventListener('visibilitychange', vis)
+    return () => { window.removeEventListener('pointerdown', off, true); window.removeEventListener('keydown', off, true); window.removeEventListener('scroll', off, opts); window.removeEventListener('blur', off); window.removeEventListener('tc:overlay', off); document.removeEventListener('visibilitychange', vis) }
+  }, [p])
   return <span ref={el} className="tipw" onMouseEnter={show} onMouseLeave={hide} onFocus={show} onBlur={hide}>{children}{p && createPortal(<div className={'tip' + (p.up ? ' up' : '')} role="tooltip" style={{ left: p.x, top: p.y }}>{text}</div>, document.body)}</span>
 }
 export const IconBtn = ({ icon, tip, onClick, disabled, danger, className = '' }: { icon: string; tip: string; onClick: () => void; disabled?: boolean; danger?: boolean; className?: string }) =>
@@ -148,9 +155,10 @@ export function MoreMenu({ items, tip = 'Diğer işlemler' }: { items: MenuItem[
 }
 
 // ---------- Modal ve onay penceresi ----------
-export function Modal({ onClose, children, width = 520, label, dismiss = true }: { onClose: () => void; children: ReactNode; width?: number; label: string; dismiss?: boolean }) {
+export function Modal({ onClose, children, width = 520, label, dismiss = true, closable = false }: { onClose: () => void; children: ReactNode; width?: number; label: string; dismiss?: boolean; closable?: boolean }) {
   const box = useRef<HTMLDivElement | null>(null), prev = useRef<Element | null>(null)
   useEffect(() => {
+    window.dispatchEvent(new Event('tc:overlay')) // açık ipuçları/menüler temizlenir
     prev.current = document.activeElement; const first = box.current?.querySelector<HTMLElement>('input,button:not([disabled]),select,[tabindex="0"]'); first?.focus()
     const key = (e: globalThis.KeyboardEvent) => {
       if (e.key === 'Escape' && dismiss) { e.stopPropagation(); onClose() }
@@ -158,7 +166,7 @@ export function Modal({ onClose, children, width = 520, label, dismiss = true }:
     }
     document.addEventListener('keydown', key); return () => { document.removeEventListener('keydown', key); (prev.current as HTMLElement | null)?.focus?.() }
   }, [])
-  return createPortal(<div className="ov" onMouseDown={e => { if (dismiss && e.target === e.currentTarget) onClose() }}><div ref={box} className="mdl f" role="dialog" aria-modal="true" aria-label={label} style={{ width: `min(${width}px, calc(100vw - 32px))` }}>{children}</div></div>, document.body)
+  return createPortal(<div className="ov" onMouseDown={e => { if (dismiss && e.target === e.currentTarget) onClose() }}><div ref={box} className="mdl f" role="dialog" aria-modal="true" aria-label={label} style={{ width: `min(${width}px, calc(100vw - 32px))` }}>{closable && <button type="button" className="mx" aria-label="Kapat" onClick={onClose}><Ic n="x" size={16} /></button>}{children}</div></div>, document.body)
 }
 let ask: ((o: ConfirmOpts) => Promise<boolean>) | null = null
 export interface ConfirmOpts { title: string; text?: string; ok?: string; cancel?: string; danger?: boolean }

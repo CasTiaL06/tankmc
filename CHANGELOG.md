@@ -1,5 +1,23 @@
 # Değişiklik günlüğü
 
+## v0.1.9
+
+### Hatalar ve temel nedenleri
+- **İlk açılışta siyah ekran:** pencere, ilk kare çizilmeden gösteriliyordu (`show` varsayılan açık) ve başka pencerenin arkasında açılıp ilk kez öne gelen pencerede Chromium'un örtülü-pencere kareleri yenilenmiyordu. Pencere artık `ready-to-show` ile (4 sn güvenlik ağıyla) gösteriliyor; gösterim/odak/geri yüklemede `invalidate()` ile yeniden boyanıyor. GPU hızlandırması kapatılmadı, yapay bekleme yok.
+- **Aktif sekmeye tekrar tıklayınca sonuçların kaybolması (Mod Paketleri, Shader’lar…):** aynı sekme seçilince sonuçlar temizleniyor ama arama anahtarı değişmediği için yeniden yükleme tetiklenmiyordu → “Sonuç bulunamadı”. Aktif sekme seçimi artık işlem yapmaz; boş ekran yalnızca o anahtar için yanıt gelmiş ve gerçekten sonuç yoksa gösterilir (yükleme / bayat / hata / boş ayrı durumlar).
+- **Sunucu ikonu gecikmesi:** ikon yalnızca sunucu sorgusunun yanıtından geliyordu. Doğrulanmış (küçük, kare, gerçek PNG) ikonlar artık diske önbelleklenir ve Sunucular açılır açılmaz gösterilir; çevrimdışı sonuç ikonu silmez; sunucu silinince ikonu temizlenir; önbellek en çok 100 dosya / 3 MB.
+- **Uzun sunucu sürümü kesiliyor / proxy uyarıları:** sürüm metni ayrıştırılıyor (Velocity/Bungee aralıkları, `x` jokerleri, renk kodları); kesin uyumlu / kesin uyumsuz / doğrulanamadı ayrımı; ayrıntı penceresinde tam metin ve görünür kapatma düğmesi.
+- **Çift scrollbar, kesilen ana sayfa rozeti:** hem `main` hem sağ sütun ayrı kayıyordu ve hero içeriği mutlak konumlu (içerik büyüyünce üstten taşıyordu). Tek kaydırma alanı + akışlı hero.
+- **Pikselli fallback ikonlar:** ikonlar doğal boyutlarından büyütülmüyor.
+- **Java ön kontrolü:** otomatik Java kapalıyken Java seçilmemiş/geçersiz/yetersizse başlatma butonları devre dışı kalır, nedeni gösterilir; arka uç aynı denetimi yapar.
+- **Bağımlılık güvenliği:** başka modların gerektirdiği mod kaldırılamaz/devre dışı bırakılamaz (onayla zorlanabilir); bağımlılığın belirttiği sürüm profille uyumsuzsa kurulmaz.
+
+### Yeni
+- Sürüm seçici: son kullanılanlardan tek tek kaldırma ve temizleme, “Kurulu” süzgeci (boyut, kullanan profiller), indirilen sürümü güvenli kaldırma (kullanımdaysa engellenir; yalnızca sürüm klasörü silinir).
+- Tanılama: açılış türü (ilk / yeniden başlatma sonrası / normal / belirlenemedi), aşama süreleri (monotonic), ilk/son normal/ortalama, süreç belleği ve metrik uyarısı.
+- Tooltip yaşam döngüsü: tıklama, tuş, kaydırma, odak kaybı, modal açılışı ve sekme gizlenmesinde kapanır.
+- `npm test`: 24 test dosyası, 150 kontrol (Node 22.6+).
+
 ## v0.1.7
 
 ### Giderilen hatalar (temel nedenleriyle)

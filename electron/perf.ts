@@ -1,18 +1,29 @@
 import fs from 'fs'
 import path from 'path'
 
-// Açılış süreleri (yalnızca bu bilgisayarda, son 20 açılış) — gerçek ölçüm kullanıcının makinesinde yapılır.
-export interface Boot { at: number; ready: number; interactive: number; cold: boolean }
+// Açılış ölçümü: monotonic saat (process başlangıcından ms) ile aşama süreleri; açılış türü yalnızca güvenilir şekilde belirlenebiliyorsa yazılır.
+export type BootType = 'first' | 'after-reboot' | 'normal' | 'unknown'
+export interface Boot { at: number; ver: string; type: BootType; stages: Record<string, number>; total: number }
 const file = (dir: string) => path.join(dir, 'boot-times.json')
+const TYPES: BootType[] = ['first', 'after-reboot', 'normal', 'unknown']
 export function loadBoots(dir: string): Boot[] {
-  try { const v = JSON.parse(fs.readFileSync(file(dir), 'utf8')); return Array.isArray(v) ? v.filter((b): b is Boot => b && Number.isFinite(b.at) && Number.isFinite(b.ready) && Number.isFinite(b.interactive)).slice(-20) : [] } catch { return [] }
+  try {
+    const v = JSON.parse(fs.readFileSync(file(dir), 'utf8')); if (!Array.isArray(v)) return []
+    return v.filter(b => b && Number.isFinite(b.at)).map((b: any): Boot => b.stages
+      ? { at: b.at, ver: String(b.ver ?? ''), type: TYPES.includes(b.type) ? b.type : 'unknown', stages: Object.fromEntries(Object.entries(b.stages as Record<string, number>).filter(([, x]) => Number.isFinite(x))), total: Number(b.total) || 0 }
+      : { at: b.at, ver: '', type: 'unknown', stages: { ready: Number(b.ready) || 0, interactive: Number(b.interactive) || 0 }, total: Number(b.interactive) || 0 }).slice(-20) // eski biçim (v0.1.7)
+  } catch { return [] }
 }
-// Önceki açılıştan 30 dakikadan fazla sonra = büyük olasılıkla "soğuk" (disk önbelleği boş); aksi halde "sıcak" (tahmini ayrım)
-export function addBoot(dir: string, ready: number, interactive: number, now = Date.now()): Boot[] {
-  const list = loadBoots(dir), prev = list[list.length - 1], b: Boot = { at: now, ready: Math.round(ready), interactive: Math.round(interactive), cold: !prev || now - prev.at > 30 * 60_000 }
+// Önceki açılıştan sonra sistem yeniden başlatıldıysa "after-reboot". Windows Hızlı Başlatma ile kapat-aç, yeniden başlatma sayılmayabilir (os.uptime sıfırlanmaz).
+export function classify(prevAt: number | null, osBootMs: number | null): BootType { return prevAt === null ? 'first' : osBootMs === null ? 'unknown' : prevAt < osBootMs ? 'after-reboot' : 'normal' }
+export function addBoot(dir: string, ver: string, osBootMs: number | null, stages: Record<string, number>, now = Date.now()): Boot[] {
+  const list = loadBoots(dir), prev = list[list.length - 1], total = Math.round(stages.interactive ?? 0)
+  const b: Boot = { at: now, ver, type: classify(prev ? prev.at : null, osBootMs), stages: Object.fromEntries(Object.entries(stages).map(([k, v]) => [k, Math.round(v)])), total }
   const out = [...list, b].slice(-20); try { fs.writeFileSync(file(dir), JSON.stringify(out)) } catch { /* yazılamadı */ } return out
 }
+const agg = (xs: number[]) => xs.length ? { n: xs.length, min: Math.min(...xs), avg: Math.round(xs.reduce((a, b) => a + b, 0) / xs.length), max: Math.max(...xs) } : null
 export function summarize(list: Boot[]) {
-  const s = (xs: number[]) => xs.length ? { n: xs.length, min: Math.min(...xs), avg: Math.round(xs.reduce((a, b) => a + b, 0) / xs.length), max: Math.max(...xs) } : null
-  return { cold: s(list.filter(b => b.cold).map(b => b.interactive)), warm: s(list.filter(b => !b.cold).map(b => b.interactive)) }
+  const by = (t: BootType) => list.filter(b => b.type === t)
+  return { last: list[list.length - 1] ?? null, first: by('first')[0] ?? null, lastNormal: by('normal').slice(-1)[0] ?? null, lastAfterReboot: by('after-reboot').slice(-1)[0] ?? null,
+    normal: agg(by('normal').map(b => b.total)), afterReboot: agg(by('after-reboot').map(b => b.total)), count: list.length }
 }
