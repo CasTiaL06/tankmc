@@ -14,9 +14,9 @@ const RES = ['1280x720', '1600x900', '1920x1080', '2560x1440']
 const Row = ({ t, s, children, col, wide }: { t: string; s?: ReactNode; children?: ReactNode; col?: boolean; wide?: boolean }) =>
   <div className={'set' + (col ? ' col' : '') + (wide ? ' wide' : '')}><div className="sttl">{t}{s && <small>{s}</small>}</div>{children}</div>
 const sec = (ms: number) => `${(ms / 1000).toFixed(2)} sn`
-const BT: Record<string, string> = { first: 'İlk açılış', 'after-reboot': 'Yeniden başlatma sonrası ilk açılış', normal: 'Normal açılış', unknown: 'Tür belirlenemedi' }
+const BT: Record<string, string> = { first: 'İlk açılış', 'after-update': 'Güncelleme sonrası ilk açılış', 'after-reboot': 'Yeniden başlatma sonrası ilk açılış', normal: 'Normal açılış', unknown: 'Tür belirlenemedi' }
 const MT: Record<string, string> = { Browser: 'Ana süreç', Tab: 'Arayüz (renderer)', GPU: 'GPU', Utility: 'Yardımcı süreç' }
-const STG: [string, string][] = [['ready', 'Uygulama hazır'], ['windowCreated', 'Pencere oluşturuldu'], ['firstFrame', 'İlk görünür kare'], ['readyToShow', 'Pencere gösterime hazır'], ['loaded', 'Sayfa yüklendi'], ['interactive', 'Kullanıma hazır']]
+const STG: [string, string][] = [['sinceCreate', 'Süreç oluşturulduktan sonra'], ['ready', 'Uygulama hazır'], ['windowCreated', 'Pencere oluşturuldu'], ['firstFrame', 'İlk görünür kare'], ['readyToShow', 'Pencere gösterime hazır'], ['loaded', 'Sayfa yüklendi'], ['interactive', 'Kullanıma hazır']]
 const mb = (n: number) => +(n / 1024).toFixed(1)
 
 export default function Settings({ upd, g, t }: { upd: Upd; g: Game; t: Target }) {
@@ -78,6 +78,9 @@ export default function Settings({ upd, g, t }: { upd: Upd; g: Game; t: Target }
           <Row t="Arayüz boyutu" s="Windows ekran ölçeklendirmesine (%100/%125/%150) ek olarak uygulanır. Uygulama çok büyük veya küçük görünüyorsa değiştir; hemen uygulanır." col wide>
             <div className="row" style={{ gap: 14 }}><Slider value={s.uiScale} min={70} max={120} step={5} onChange={v => up({ uiScale: v })} label="Arayüz boyutu" format={v => `%${v}`} /><b style={{ width: 52 }}>%{s.uiScale}</b></div>
             <div className="seg">{[80, 90, 100, 110].map(v => <button type="button" key={v} className={s.uiScale === v ? 'on' : ''} onClick={() => up({ uiScale: v })}>%{v}{v === 90 ? ' (varsayılan)' : ''}</button>)}</div></Row>
+          <Row t="Ana sayfa düzeni" s="Ana sayfanın sağ sütunundaki bölümleri ayrı ayrı aç/kapat; ikisi de kapalıysa ana sayfa tam genişlikte kullanılır. Hemen uygulanır." col wide>
+            <div className="set sub"><div className="sttl">Duyuruları göster<small>Minecraft haberleri</small></div><Toggle on={s.homeNews} onChange={v => up({ homeNews: v })} label="Duyuruları göster" /></div>
+            <div className="set sub"><div className="sttl">Son güncellenenleri göster<small>Modrinth’te yakın zamanda güncellenen modlar</small></div><Toggle on={s.homeUpdates} onChange={v => up({ homeUpdates: v })} label="Son güncellenenleri göster" /></div></Row>
           <Row t="Açıklamaları Türkçeye çevir" s="Minecraft haberleri ve paket açıklaması ücretsiz bir çeviri servisiyle (MyMemory) çevrilir; günlük sınırı vardır ve çeviri hatalı olabilir. Kapalıyken özgün metin gösterilir." wide><Toggle on={s.translate} onChange={v => up({ translate: v })} label="Çeviri" /></Row></>}
         {tab === 'Launcher' && <>
           <Row t="Otomatik güncelleme" s="Açılışta yeni sürüm olup olmadığını kontrol eder (GitHub Releases)"><Toggle on={s.autoUpdate} onChange={v => up({ autoUpdate: v })} label="Otomatik güncelleme" /></Row>
@@ -91,9 +94,10 @@ export default function Settings({ upd, g, t }: { upd: Upd; g: Game; t: Target }
               <div className="diag"><div><span>Son açılış</span><b>{perf.summary.last ? sec(perf.summary.last.total) : '—'}</b><small>{perf.summary.last ? BT[perf.summary.last.type] : ''}</small></div>
                 <div><span>İlk ölçüm</span><b>{perf.summary.first ? sec(perf.summary.first.total) : '—'}</b><small>{perf.summary.first ? 'Bu veri dizinindeki ilk açılış' : 'kayıt yok'}</small></div>
                 <div><span>Son normal açılış</span><b>{perf.summary.lastNormal ? sec(perf.summary.lastNormal.total) : '—'}</b><small>{perf.summary.normal ? `ort. ${sec(perf.summary.normal.avg)} · ${perf.summary.normal.n} ölçüm` : ''}</small></div>
+                <div><span>Güncelleme sonrası ilk</span><b>{perf.summary.lastAfterUpdate ? sec(perf.summary.lastAfterUpdate.total) : '—'}</b><small>{perf.summary.lastAfterUpdate ? 'Sürüm ' + perf.summary.lastAfterUpdate.ver : 'henüz yok'}</small></div>
                 <div><span>Yeniden başlatma sonrası ilk</span><b>{perf.summary.lastAfterReboot ? sec(perf.summary.lastAfterReboot.total) : '—'}</b><small>{perf.summary.afterReboot ? `ort. ${sec(perf.summary.afterReboot.avg)} · ${perf.summary.afterReboot.n} ölçüm` : 'henüz yok'}</small></div></div>
               {perf.summary.last && <div className="chips">{STG.filter(([k]) => perf.summary.last!.stages[k] !== undefined).map(([k, l]) => <span key={k}>{l}: {sec(perf.summary.last!.stages[k])}</span>)}<span>Sürüm {perf.summary.last.ver || perf.ver}</span></div>}
-              <p className="st" style={{ margin: 0 }}>Açılış türü yalnızca güvenilir şekilde belirlenebildiğinde yazılır. Windows “Hızlı Başlatma” açıkken kapat-aç, yeniden başlatma sayılmayabilir.</p></>}
+              <p className="st" style={{ margin: 0 }}>Süreler uygulama sürecinin başlamasından itibaren ölçülür; işletim sisteminin dosyayı okuması, antivirüs taraması ve güncelleme kurulumu süreç başlamadan önce olduğu için bu ölçümde görünmez (kullanıcının hissettiği süre bundan uzun olabilir). Açılış türü yalnızca güvenilir şekilde belirlenebildiğinde yazılır. Windows “Hızlı Başlatma” açıkken kapat-aç, yeniden başlatma sayılmayabilir.</p></>}
               <div className="chips"><span>Bellek (Electron, çalışma kümesi): {perf.totalMb} MB</span>{perf.mem.map((m, i) => <span key={i}>{MT[m.type] ?? m.type}: {m.mb} MB</span>)}</div>
               <p className="st" style={{ margin: 0 }}>Bu değerler Electron’un süreç ölçümüdür; Windows Görev Yöneticisi’ndeki “Bellek (etkin özel çalışma kümesi)” ile aynı metrik değildir, doğrudan karşılaştırma.</p>
               <button className="btn g sm" style={{ alignSelf: 'flex-start' }} onClick={() => window.tank?.perf.get().then(r => { if (r.ok) setPerf(r) })}><Ic n="refresh" size={13} /> Yenile</button></>}</Row></>}

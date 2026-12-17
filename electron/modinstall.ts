@@ -112,13 +112,16 @@ async function add(c: Ctx, i: Instance, pid: string, ver: any, dep: boolean, w: 
   const dir = modsDir(c, i); fs.mkdirSync(dir, { recursive: true })
   const dest = safeJoin(dir, f.name); fs.writeFileSync(dest, buf); w.files.push(dest)
   const needs = [...new Set((ver.dependencies ?? []).filter((d: any) => d.dependency_type === 'required' && ID.test(String(d.project_id))).map((d: any) => String(d.project_id)))] as string[]
-  i.mods.push({ projectId: pid, versionId: String(ver.id).slice(0, 64), title: title.slice(0, 80), version: String(ver.version_number ?? '').slice(0, 40), file: f.name, icon: img(p.icon_url), enabled: true, dep, needs: needs.length ? needs : undefined })
+  i.mods.push({ projectId: pid, versionId: String(ver.id).slice(0, 64), title: title.slice(0, 80), version: String(ver.version_number ?? '').slice(0, 40), file: f.name, icon: img(p.icon_url), enabled: true, dep, needs })
   w.titles.push(title)
+  await addDeps(c, i, ver, w, depth)
+}
+// Zorunlu bağımlılıkları kurar: belirtilen sürüm profille uyumlu değilse uyumlu sürüm aranır; uyumsuz sürüm asla kurulmaz
+async function addDeps(c: Ctx, i: Instance, ver: any, w: W, depth: number): Promise<void> {
   if (depth >= 4) return
   for (const d of ver.dependencies ?? []) {
     if (d.dependency_type !== 'required' || !ID.test(String(d.project_id)) || i.mods.some(m => m.projectId === d.project_id)) continue
     let dv = d.version_id && ID.test(String(d.version_id)) ? await c.api.getJson('/version/' + d.version_id) : null
-    // bağımlılığın belirttiği sürüm bu profille (Minecraft sürümü + yükleyici) uyumlu değilse uyumlu sürüm aranır; uyumsuz sürüm asla kurulmaz
     if (!dv || dv.project_id !== d.project_id || !dv.game_versions?.includes(i.mc) || !dv.loaders?.includes(i.loader) || !dv.files?.length) dv = pickVersion(await versionsFor(c, i, d.project_id))
     if (!dv) throw new Error(`Gerekli bağımlılık (${d.project_id}) ${i.mc} / ${i.loader} ile uyumlu değil`)
     await add(c, i, d.project_id, dv, true, w, depth + 1)
@@ -154,21 +157,93 @@ export const toggleMod = (c: Ctx, instId: string, pid: string, force = false) =>
   if (m.enabled) { if (fs.existsSync(on)) fs.renameSync(on, off) } else if (fs.existsSync(off)) fs.renameSync(off, on)
   m.enabled = !m.enabled; commit(c, l); return { instance: i }
 })
+// Toplu kontrol: tek mod kontrolüyle AYNI kurallar (pickUpdate: uyumlu, daha yeni tarihli, tür politikası). Doğrulanamayanlar "güncelleme yok" sayılmaz, ayrı sayılır.
 export const checkUpdates = (c: Ctx, instId: string) => lock(async () => {
   const { i } = get(c, instId), updates: { projectId: string; from: string; to: string }[] = []
-  const list = i.mods.filter(m => !m.projectId.startsWith('file-')).slice(0, 100); let k = 0, failed = 0
+  const list = i.mods.filter(m => !m.projectId.startsWith('file-')).slice(0, 100); let k = 0, failed = 0, unverified = 0
   await Promise.all(Array.from({ length: 4 }, async () => { while (k < list.length) { const m = list[k++]
-    try { const v = pickVersion(await versionsFor(c, i, m.projectId)); if (v && v.id !== m.versionId) updates.push({ projectId: m.projectId, from: m.version, to: String(v.version_number) }) } catch { failed++ } } }))
-  return { updates, failed }
+    try {
+      const vs = await versionsFor(c, i, m.projectId); let cur = vs.find((v: any) => v.id === m.versionId) ?? null
+      if (!cur) { try { cur = await c.api.getJson('/version/' + m.versionId) } catch { cur = null } }
+      const r = pickUpdate(vs, cur); if (r.status === 'update' && r.latest) updates.push({ projectId: m.projectId, from: m.version, to: String(r.latest.version_number) }); else if (r.status === 'unverified') unverified++
+    } catch { failed++ } } }))
+  return { updates, failed, unverified }
 })
-export const updateMod = (c: Ctx, instId: string, pid: string) => lock(async () => {
+// Kurulu mod dosyasının boyutu (etkin ya da .disabled); dosya yoksa null
+export function modFileSize(c: Ctx, instId: string, pid: string): number | null {
+  const { i } = get(c, instId), m = rec(i, pid)
+  try { return fs.statSync(safeJoin(modsDir(c, i), m.file + (m.enabled ? '' : '.disabled'))).size } catch { return null }
+}
+// ---- Güncelleme ve sürüm değiştirme ----
+const reqDeps = (v: any): string[] => [...new Set((v?.dependencies ?? []).filter((d: any) => d.dependency_type === 'required' && ID.test(String(d.project_id))).map((d: any) => String(d.project_id)))] as string[]
+const TS = (v: any) => { const t = Date.parse(String(v?.date_published ?? '')); return Number.isFinite(t) ? t : NaN }
+export type UpdateStatus = 'current' | 'update' | 'none' | 'unverified'
+// Güncelleme önerisi: yalnızca profille uyumlu (liste zaten süzülmüş), kurulu sürümden YENİ tarihli ve tür politikasına uygun sürüm.
+// Kararlı (release) kullanan kullanıcıya beta/alpha dayatılmaz; beta kullanan beta veya kararlı, alpha kullanan hepsini alır.
+export function pickUpdate(compat: any[], installed: any | null): { status: UpdateStatus; latest: any | null } {
+  if (!compat.length) return { status: 'none', latest: null }
+  if (!installed || !Number.isFinite(TS(installed))) return { status: 'unverified', latest: null } // kurulu sürümün tarihi bilinmiyorsa "daha yeni" denemez
+  const rank: Record<string, number> = { release: 0, beta: 1, alpha: 2 }, allow = rank[installed.version_type] ?? 0
+  const cands = compat.filter(v => v?.files?.length && (rank[v.version_type] ?? 0) <= allow && TS(v) > TS(installed) && v.id !== installed.id).sort((a, b) => TS(b) - TS(a))
+  return cands.length ? { status: 'update', latest: cands[0] } : { status: 'current', latest: null }
+}
+export const checkOne = (c: Ctx, instId: string, pid: string) => lock(async () => {
+  const { i } = get(c, instId), m = rec(i, pid)
+  if (m.projectId.startsWith('file-') || !m.versionId) return { status: 'unverified' as const, local: true }
+  let list: any[]; try { list = await versionsFor(c, i, pid) } catch (e) { return { status: 'error' as const, message: (e as Error).message, kind: (e as { kind?: string }).kind } } // API hatası "güncel" demek değildir
+  let cur = list.find(v => v.id === m.versionId) ?? null; if (!cur) { try { cur = await c.api.getJson('/version/' + m.versionId) } catch { cur = null } }
+  const r = pickUpdate(list, cur), missing = r.latest ? reqDeps(r.latest).filter(d => !i.mods.some(x => x.projectId === d)) : []
+  const names: Record<string, string> = {}; if (missing.length) { try { for (const q of await c.api.getJson('/projects', { ids: JSON.stringify(missing) })) names[String(q.id)] = String(q.title).slice(0, 80) } catch { /* adlar alınamadı */ } }
+  return { status: r.status, latest: r.latest ? { id: String(r.latest.id), number: String(r.latest.version_number ?? ''), type: String(r.latest.version_type ?? 'release'), date: String(r.latest.date_published ?? '').slice(0, 10) } : undefined, missingDeps: missing.map(id => ({ projectId: id, title: names[id] ?? id })) }
+})
+// Güvenli sürüm değiştirme: önce indir+doğrula, bağımlılıkları kur, eski dosyayı kenara al, yenisini yerine koy; her hatada geri al.
+export const changeVersion = (c: Ctx, instId: string, pid: string, versionId?: string) => lock(async () => {
   const { l, i } = get(c, instId), m = rec(i, pid)
-  const ver = pickVersion(await versionsFor(c, i, pid)); if (!ver) throw new Error('Uyumlu sürüm bulunamadı')
+  if (m.projectId.startsWith('file-') || !m.versionId) throw new Error('Bu mod Modrinth ile eşleşmediği için güncellenemez veya sürümü değiştirilemez')
+  let ver: any
+  if (versionId) {
+    if (!ID.test(versionId)) throw new Error('Geçersiz sürüm kimliği')
+    ver = await c.api.getJson('/version/' + versionId)
+    if (ver?.project_id !== pid || !ver.loaders?.includes(i.loader) || !ver.game_versions?.includes(i.mc) || !ver.files?.length) throw new Error('Seçilen sürüm bu profille uyumlu değil')
+  } else {
+    const list = await versionsFor(c, i, pid); let cur: any = list.find((v: any) => v.id === m.versionId) ?? null
+    if (!cur) { try { cur = await c.api.getJson('/version/' + m.versionId) } catch { cur = null } }
+    ver = pickUpdate(list, cur).latest; if (!ver) throw new Error('Uyumlu bir güncelleme bulunamadı')
+  }
+  if (ver.id === m.versionId) throw new Error('Bu sürüm zaten kurulu')
   const f = pickFile(ver); if (f.name !== m.file && i.mods.some(x => x.file === f.name)) throw new Error('Aynı adlı başka bir mod dosyası var')
-  const buf = await c.api.getBytes(f.url, f.size); verifyHash(buf, f.hashes)
-  const dir = modsDir(c, i), sfx = m.enabled ? '' : '.disabled', dest = safeJoin(dir, f.name + sfx), old = safeJoin(dir, m.file + sfx)
-  fs.writeFileSync(dest, buf); if (old !== dest) fs.rmSync(old, { force: true })
-  m.versionId = String(ver.id).slice(0, 64); m.version = String(ver.version_number ?? '').slice(0, 40); m.file = f.name; commit(c, l); return { instance: i }
+  for (const d of ver.dependencies ?? []) { if (d.dependency_type !== 'incompatible') continue; const k = i.mods.find(x => x.projectId === d.project_id); if (k) throw new Error(`Bu sürüm kurulu “${k.title}” modu ile çakışıyor (geliştirici uyumsuz olarak işaretlemiş)`) }
+  const buf = await c.api.getBytes(f.url, f.size); verifyHash(buf, f.hashes) // eski dosyaya dokunmadan önce doğrulanır
+  const w: W = { titles: [], files: [] }, dir = modsDir(c, i), sfx = m.enabled ? '' : '.disabled', dest = safeJoin(dir, f.name + sfx), old = safeJoin(dir, m.file + sfx), tmp = dest + '.tc-new', bak = old + '.tc-old'
+  const prev = { versionId: m.versionId, version: m.version, file: m.file, needs: m.needs }, nBefore = i.mods.length; let swapped = false
+  try {
+    await addDeps(c, i, ver, w, 0) // eksik zorunlu bağımlılıklar (uyumlu sürümleriyle)
+    fs.writeFileSync(tmp, buf)
+    if (fs.existsSync(old)) fs.renameSync(old, bak)
+    try { fs.renameSync(tmp, dest); swapped = true } catch (e) { if (fs.existsSync(bak)) fs.renameSync(bak, old); throw e }
+    m.versionId = String(ver.id).slice(0, 64); m.version = String(ver.version_number ?? '').slice(0, 40); m.file = f.name; m.needs = reqDeps(ver)
+    commit(c, l); fs.rmSync(bak, { force: true })
+  } catch (e) {
+    Object.assign(m, prev); i.mods.splice(nBefore) // bu işlemin eklediği bağımlılık kayıtları geri alınır
+    if (swapped) { fs.rmSync(dest, { force: true }); if (fs.existsSync(bak)) fs.renameSync(bak, old) }
+    fs.rmSync(tmp, { force: true }); w.files.forEach(x => fs.rmSync(x, { force: true })); throw e
+  }
+  return { instance: i, installedDeps: w.titles, from: prev.version, to: m.version }
+})
+export const updateMod = (c: Ctx, instId: string, pid: string) => changeVersion(c, instId, pid)
+// v0.1.9 öncesi kayıtlarda zorunlu bağımlılık bilgisi yok: proje/sürüm kimliklerinden Modrinth'ten doğrulanarak tek seferde tamamlanır (yanlış eşleştirme yok; alınamayan "bilinmiyor" kalır)
+export const backfillNeeds = (c: Ctx, instId: string) => lock(async () => {
+  const { l, i } = get(c, instId), todo = i.mods.filter(m => m.needs === undefined && !m.projectId.startsWith('file-') && ID.test(m.versionId)).slice(0, 100)
+  let filled = 0, failed = 0
+  for (let k = 0; k < todo.length; k += 50) {
+    const chunk = todo.slice(k, k + 50)
+    try {
+      const vs = await c.api.getJson('/versions', { ids: JSON.stringify(chunk.map(m => m.versionId)) }), by = new Map<string, any>((Array.isArray(vs) ? vs : []).map((v: any) => [String(v.id), v]))
+      for (const m of chunk) { const v = by.get(m.versionId); if (v && v.project_id === m.projectId) { m.needs = reqDeps(v); filled++ } else failed++ }
+    } catch { failed += chunk.length }
+  }
+  if (filled) commit(c, l)
+  return { instance: i, filled, failed, unknown: i.mods.filter(m => m.needs === undefined && !m.projectId.startsWith('file-')).length }
 })
 
 // ---- Mod paketleri (.mrpack): kurulum, güncelleme, paket modlarını tanıma ----

@@ -2,7 +2,7 @@ import { createHash } from 'crypto'
 import { fetchBuffer } from './fetchbytes'
 
 // Modrinth ücretsiz genel API'si (v2). Her istekte tanımlayıcı User-Agent gönderilir.
-export const UA = 'TankClient/0.1.9 (open-source Minecraft launcher)'
+export const UA = 'TankClient/0.2.0 (open-source Minecraft launcher)'
 export const LOADERS = ['fabric', 'forge', 'neoforge', 'quilt']
 export const ID = /^[A-Za-z0-9_-]{1,64}$/
 const BASE = 'https://api.modrinth.com/v2'
@@ -115,7 +115,8 @@ export async function versionChangelog(id: string, api = getJson) {
 // Mod/paket/shader/kaynak paketi ayrıntıları: açıklama, görseller, lisans ve TÜM sürümler (hafif kayıtlar)
 export async function projectDetail(id: string, api = getJson) {
   if (!ID.test(id)) throw new Error('Geçersiz proje kimliği')
-  const [p, vs] = await Promise.all([api('/project/' + id), api(`/project/${id}/version`)])
+  const [p, vs, mem] = await Promise.all([api('/project/' + id), api(`/project/${id}/version`), Promise.resolve(api(`/project/${id}/members`)).catch(() => null)])
+  const owner = (Array.isArray(mem) ? mem : []).find((x: any) => x?.role === 'Owner' && x?.user?.username) ?? (Array.isArray(mem) ? mem : []).find((x: any) => x?.user?.username)
   const img = (u: unknown): u is string => typeof u === 'string' && u.startsWith('https://cdn.modrinth.com/')
   const all = (Array.isArray(vs) ? vs : []) as any[]
   const versions = all.slice(0, 1500).map((v, i) => compactVersion(v, i < 25))
@@ -126,7 +127,7 @@ export async function projectDetail(id: string, api = getJson) {
   lk(p.source_url, 'Kaynak kodu'); lk(p.issues_url, 'Hata bildirimi'); lk(p.wiki_url, 'Wiki'); lk(p.discord_url, 'Discord')
   for (const d of Array.isArray(p.donation_urls) ? p.donation_urls.slice(0, 3) : []) lk(d?.url, 'Bağış')
   return { project: {
-    id: String(p.id), slug: String(p.slug ?? ''), type: String(p.project_type ?? ''), title: String(p.title), desc: String(p.description ?? ''), body: String(p.body ?? '').slice(0, 30000),
+    author: String(owner?.user?.username ?? '').slice(0, 40), id: String(p.id), slug: String(p.slug ?? ''), type: String(p.project_type ?? ''), title: String(p.title), desc: String(p.description ?? ''), body: String(p.body ?? '').slice(0, 30000),
     gallery: ((Array.isArray(p.gallery) ? p.gallery : []) as any[]).filter(g => img(g?.url)).slice(0, 12).map(g => ({ url: g.url as string, title: String(g.title ?? '').slice(0, 80) })),
     links, license: licenseName(p.license), downloads: Number(p.downloads) || 0, follows: Number(p.followers) || 0, client: String(p.client_side ?? ''), server: String(p.server_side ?? ''),
     loaders: ((Array.isArray(p.loaders) ? p.loaders : []) as unknown[]).map(label).filter((x): x is string => !!x), categories: ((Array.isArray(p.categories) ? p.categories : []) as unknown[]).map(label).filter((x): x is string => !!x),

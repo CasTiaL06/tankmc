@@ -1,5 +1,24 @@
 # Değişiklik günlüğü
 
+## v0.2.0 — Personalization & Advanced Mod Management
+
+### Hatalar ve temel nedenleri
+- **Üst çubuktaki koyu gri yatay şerit:** `.sp`, üst çubukta esnek boşluk bırakan bir aralayıcıdır; v0.1.7'de sunucu kartı “pill” stilleri de aynı `.sp` sınıfını kapsamsız tanımladığı için aralayıcı gri bir kapsüle dönüştü. Pill stilleri artık yalnızca `.sst` içinde.
+- **Öne çıkan mod görsellerinin gecikmesi:** liste her açılışta ağdan (Modrinth araması) geliyordu ve görseller sonra iniyordu. Liste ve görseller diske kaydedilir; açılışta önce kayıtlı kopya, sonra arka planda güncel veri gösterilir (görsel önbelleği: yalnızca Modrinth CDN, imza doğrulamalı, en çok 150 dosya / 40 MB, 7 gün taze / 30 gün sınır).
+- **Java uyarısı:** alt çubukta uzun metin yerine kısa rozet (“Java seçilmedi” vb.), ayrıntı ipucunda; Java ayarları düğmesi ayrı.
+- **Kurulu sürümler filtresinde tekrar eden mesaj:** boşken tek mesaj.
+- **Güncelleme sonrası ilk açılış:** tanılamada ayrı tür (“Güncelleme sonrası ilk açılış”); süreç oluşturulduktan sonra geçen süre de kaydedilir. İşletim sistemi/antivirüs gecikmesi (süreç başlamadan önce) ölçülemez ve bu açıkça belirtilir.
+
+### Yeni
+- **Ana sayfa kişiselleştirme:** Ayarlar → Görünüm → “Ana sayfa düzeni”: Duyurular ve Son güncellenenler bağımsız aç/kapa (varsayılan açık; eski ayar dosyaları kendiliğinden açık sayılır). İkisi de kapalıysa sağ sütun hiç oluşturulmaz, içerik tam genişlik kullanır; kapalı paneller için istek yapılmaz.
+- **Profil kütüphanesinden mod ayrıntıları:** Kurulu listesinde mod adına/görseline tıklayınca (veya Mod Kütüphanesi'nde kurulu bir modu açınca) mevcut ayrıntı ekranı “yönetim” moduna geçer: kurulu sürüm, durum, uyumluluk, dosya boyutu, etkinleştir/devre dışı/kaldır, güncelleme kontrolü, sürüme geç. Yerel/tanımlanamayan modlar için ayrı, yalnızca doğrulanabilir bilgi gösteren panel.
+- **Güvenli güncelleme ve sürüm değiştirme:** önce indirilip doğrulanır, eksik zorunlu bağımlılıklar kurulur, eski dosya kenara alınır, yenisi yerine konur; her hatada geri alınır. Kararlı kullanıcıya beta/alpha önerilmez; yalnızca profille uyumlu ve daha yeni tarihli sürümler önerilir; durumlar (güncel / güncelleme var / bulunamadı / doğrulanamadı / kontrol başarısız) ayrıdır. Daha eski uyumlu sürüme geçiş desteklenir. Oyun o profil için çalışırken/hazırlanırken değişiklik engellenir.
+- **Bağımlılık yönetimi:** bağımlılık sekmesi (kurulu/eksik/devre dışı/uyumsuz), “bu moda bağımlı modlar”, listede “Eksik bağımlılık” rozeti; v0.1.9 öncesi kayıtların bağımlılık bilgisi Modrinth'ten doğrulanarak bir kez tamamlanır (alınamazsa “bilinmiyor”).
+- Toplu güncelleme kontrolü tek mod kontrolüyle aynı kuralları kullanır.
+
+### Kapsam dışı (bilerek)
+Otomatik/toplu mod güncelleme, açılış animasyonu, Aşama 3/4, agresif bellek optimizasyonu.
+
 ## v0.1.9
 
 ### Hatalar ve temel nedenleri
@@ -16,7 +35,7 @@
 - Sürüm seçici: son kullanılanlardan tek tek kaldırma ve temizleme, “Kurulu” süzgeci (boyut, kullanan profiller), indirilen sürümü güvenli kaldırma (kullanımdaysa engellenir; yalnızca sürüm klasörü silinir).
 - Tanılama: açılış türü (ilk / yeniden başlatma sonrası / normal / belirlenemedi), aşama süreleri (monotonic), ilk/son normal/ortalama, süreç belleği ve metrik uyarısı.
 - Tooltip yaşam döngüsü: tıklama, tuş, kaydırma, odak kaybı, modal açılışı ve sekme gizlenmesinde kapanır.
-- `npm test`: 24 test dosyası, 150 kontrol (Node 22.6+).
+- `npm test`: 25 test dosyası, 164 kontrol (Node 22.6+).
 
 ## v0.1.7
 

@@ -44,7 +44,7 @@ const A = Buffer.from('mod-A-jar'), B = Buffer.from('mod-B-jar'), A2 = Buffer.fr
 const f = (name: string, buf: Buffer, url: string) => ({ primary: true, filename: name, url, hashes: { sha512: sha(buf), sha1: sha(buf, 'sha1') } })
 const db: { json: Record<string, any>; bytes: Record<string, Buffer> } = { bytes: { 'https://cdn.modrinth.com/a1.jar': A, 'https://cdn.modrinth.com/b1.jar': B, 'https://cdn.modrinth.com/a2.jar': A2 },
   json: {
-    '/project/AAAAAAAA/version["fabric"]["1.21.4"]': [{ id: 'vA1', version_type: 'release', version_number: '1.0', files: [f('modA-1.0.jar', A, 'https://cdn.modrinth.com/a1.jar')], dependencies: [{ project_id: 'BBBBBBBB', version_id: 'vB1', dependency_type: 'required' }, { project_id: 'CCCCCCCC', dependency_type: 'optional' }] }],
+    '/project/AAAAAAAA/version["fabric"]["1.21.4"]': [{ id: 'vA1', date_published: '2026-01-01T00:00:00Z', version_type: 'release', version_number: '1.0', files: [f('modA-1.0.jar', A, 'https://cdn.modrinth.com/a1.jar')], dependencies: [{ project_id: 'BBBBBBBB', version_id: 'vB1', dependency_type: 'required' }, { project_id: 'CCCCCCCC', dependency_type: 'optional' }] }],
     '/version/vB1': { id: 'vB1', project_id: 'BBBBBBBB', game_versions: ['1.21.4'], loaders: ['fabric'], version_type: 'release', version_number: '2.0', files: [f('libB-2.0.jar', B, 'https://cdn.modrinth.com/b1.jar')], dependencies: [] },
     '/project/AAAAAAAA': { title: 'Mod A', icon_url: 'https://cdn.modrinth.com/a.png' }, '/project/BBBBBBBB': { title: 'Lib B', icon_url: null },
     '/project/NOPENOPE/version["fabric"]["1.21.4"]': [] } }
@@ -62,8 +62,8 @@ ok('aynı mod ikinci kez kurulmaz')
 await mi.toggleMod(c, inst.id, 'AAAAAAAA'); assert(!fs.existsSync(path.join(mods, 'modA-1.0.jar')) && fs.existsSync(path.join(mods, 'modA-1.0.jar.disabled'))); assert.equal(mi.loadAll(c)[0].mods[0].enabled, false)
 await mi.toggleMod(c, inst.id, 'AAAAAAAA'); assert(fs.existsSync(path.join(mods, 'modA-1.0.jar')))
 ok('etkinleştir/devre dışı bırak (.jar ↔ .jar.disabled)')
-db.json['/project/AAAAAAAA/version["fabric"]["1.21.4"]'].unshift({ id: 'vA2', version_type: 'release', version_number: '1.1', files: [f('modA-1.1.jar', A2, 'https://cdn.modrinth.com/a2.jar')], dependencies: [] })
-db.json['/project/BBBBBBBB/version["fabric"]["1.21.4"]'] = [{ id: 'vB1', version_type: 'release', version_number: '2.0', files: [1] }]
+db.json['/project/AAAAAAAA/version["fabric"]["1.21.4"]'].unshift({ id: 'vA2', date_published: '2026-02-01T00:00:00Z', version_type: 'release', version_number: '1.1', files: [f('modA-1.1.jar', A2, 'https://cdn.modrinth.com/a2.jar')], dependencies: [] })
+db.json['/project/BBBBBBBB/version["fabric"]["1.21.4"]'] = [{ id: 'vB1', date_published: '2026-01-01T00:00:00Z', version_type: 'release', version_number: '2.0', files: [1] }]
 const up = await mi.checkUpdates(c, inst.id); assert.deepEqual(up.updates, [{ projectId: 'AAAAAAAA', from: '1.0', to: '1.1' }]); assert.equal(up.failed, 0)
 await mi.toggleMod(c, inst.id, 'AAAAAAAA')
 const u2 = await mi.updateMod(c, inst.id, 'AAAAAAAA'); assert.equal(u2.instance.mods[0].version, '1.1'); assert(fs.existsSync(path.join(mods, 'modA-1.1.jar.disabled')) && !fs.existsSync(path.join(mods, 'modA-1.0.jar.disabled')) && !fs.existsSync(path.join(mods, 'modA-1.0.jar')))

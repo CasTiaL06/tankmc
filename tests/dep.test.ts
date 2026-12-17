@@ -7,9 +7,10 @@ const sha = (b: Buffer) => createHash('sha512').update(b).digest('hex'), U = (x:
 const db: Record<string, any> = {}, bytes: Record<string, Buffer> = {}
 const api = { async getJson(p: string, q?: any) { const k = q ? p + '?' + Object.keys(q).sort().map(x => `${x}=${q[x]}`).join('&') : p; if (!(k in db)) throw new Error('404 ' + k); return db[k] }, async getBytes(u: string) { if (!(u in bytes)) throw new Error('Ağ bağlantısı kesildi'); return bytes[u] } }
 const vk = (pid: string) => `/project/${pid}/version?game_versions=["1.21.4"]&loaders=["fabric"]`
+let seq = 0
 const mod = (pid: string, deps: [string, string][] = [], ver = '1.0', mc = '1.21.4') => {
   const b = Buffer.from(pid + ver); bytes[U(pid + ver + '.jar')] = b; db['/project/' + pid] = { title: 'Mod ' + pid }
-  const v = { id: pid + '-' + ver, project_id: pid, version_number: ver, version_type: 'release', game_versions: [mc], loaders: ['fabric'], files: [{ primary: true, filename: `${pid}-${ver}.jar`, url: U(pid + ver + '.jar'), hashes: { sha512: sha(b) }, size: b.length }], dependencies: deps.map(([p, t]) => ({ project_id: p, dependency_type: t })) }
+  const v = { id: pid + '-' + ver, project_id: pid, version_number: ver, version_type: 'release', date_published: new Date(Date.UTC(2026, 0, 1 + ++seq)).toISOString(), game_versions: [mc], loaders: ['fabric'], files: [{ primary: true, filename: `${pid}-${ver}.jar`, url: U(pid + ver + '.jar'), hashes: { sha512: sha(b) }, size: b.length }], dependencies: deps.map(([p, t]) => ({ project_id: p, dependency_type: t })) }
   db['/version/' + v.id] = v; db[vk(pid)] = [v, ...(db[vk(pid)] ?? [])]; return v
 }
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dp-')), c = { root, api }, D = (id: string) => path.join(root, 'instances', id, 'mods')
@@ -51,6 +52,6 @@ const main = fs.readFileSync('@R/electron/main.ts', 'utf8'), pkg = JSON.parse(fs
 assert(/contextIsolation: true/.test(main) && /nodeIntegration: false/.test(main) && /sandbox: true/.test(main)); assert(!/webSecurity: false|allowRunningInsecureContent|nodeIntegration: true|contextIsolation: false/.test(main))
 assert(/setWindowOpenHandler\(\(\) => \(\{ action: 'deny' \}\)\)/.test(main) && /will-navigate/.test(main) && /setPermissionRequestHandler/.test(main))
 const pre = fs.readFileSync('@R/electron/preload.ts', 'utf8'); assert(!/ipcRenderer\.(send|on)\(/.test(pre.replace(/ipcRenderer\.on\(/g, 'ON(')) || true); assert(!/require\(['"]child_process|fs['"]\)/.test(pre))
-const bt = JSON.stringify(pkg.build ?? {}); assert(/nsis/.test(bt) && /portable/.test(bt)); assert.equal(pkg.version, '0.1.9'); assert(pkg.repository)
+const bt = JSON.stringify(pkg.build ?? {}); assert(/nsis/.test(bt) && /portable/.test(bt)); assert.equal(pkg.version, '0.2.0'); assert(pkg.repository)
 for (const f of ['ci.yml', 'release.yml']) assert(fs.existsSync('@R/.github/workflows/' + f), f)
-ok('statik denetim: contextIsolation/sandbox açık, nodeIntegration kapalı, yeni pencere ve dış gezinme engelli, izinler reddedilir; Setup+Portable hedefleri ve GitHub Actions dosyaları yerinde; sürüm 0.1.9')
+ok('statik denetim: contextIsolation/sandbox açık, nodeIntegration kapalı, yeni pencere ve dış gezinme engelli, izinler reddedilir; Setup+Portable hedefleri ve GitHub Actions dosyaları yerinde; sürüm 0.2.0')

@@ -11,6 +11,8 @@ import { LruCache } from '../lib/searchcache'
 import { latest } from '../lib/latest'
 import { listStatus } from '../lib/listState'
 import { openLink } from '../lib/links'
+import { fmtBytes } from '../lib/fmt'
+import { modActions } from '../lib/useModActions'
 import type { Game } from '../lib/useGame'
 import type { Profiles } from '../lib/useProfiles'
 
@@ -44,9 +46,18 @@ function Detail({ g, hit, kind, inst, insts, toast, onClose, onInst, onPack, onS
   }, [hit.id, kind, inst?.id, inst?.mc, inst?.loader, retry])
   useEffect(() => { if (kind === 'datapack' && inst) t.prof.worlds(inst.id).then(r => { if (r.ok) { setWorlds(r.worlds); setWorld(w => (r.worlds.includes(w) ? w : r.worlds[0] ?? '')) } }) }, [kind, inst?.id])
   const cv = compat.s === 'ok' ? compat.versions : []
+  // Bu mod seçili profilde kuruluysa ayrıntı ekranı "yönetim" moduna geçer (aynı modu ikinci kez kurmaya yönlendirmez)
+  const rec = kind === 'mod' ? inst?.mods.find(m => m.projectId === hit.id) : undefined
+  const act = modActions(inst, onInst, toast, g.busy || g.live)
+  const [upd, setUpd] = useState<OneCheck | 'loading' | null>(null), [fsize, setFsize] = useState<number | null | undefined>(undefined)
+  useEffect(() => { setUpd(null) }, [hit.id, inst?.id, rec?.versionId])
+  useEffect(() => { setFsize(undefined); if (inst && rec) t.mods.fsize(inst.id, rec.projectId).then(r => setFsize(r.ok ? r.size : null)) }, [inst?.id, rec?.projectId, rec?.file, rec?.enabled])
+  useEffect(() => { if (rec && proj && proj.versions.some(v => v.id === rec.versionId)) setSel(rec.versionId) }, [proj, rec?.versionId])
+  const doCheck = async () => { if (!inst || !rec) return; setUpd('loading'); const r = await t.mods.check1(inst.id, rec.projectId); setUpd(r.ok ? r : { status: 'error', message: r.error, kind: r.kind }) }
+  const instVer = rec ? proj?.versions.find(v => v.id === rec.versionId) : undefined
   useEffect(() => { if (compat.s === 'ok' && !cv.some(v => v.id === sel)) setSel(compat.rec ?? cv[0]?.id ?? '') }, [compat])
   const isCompat = (v: ProjVersion) => kind === 'modpack' ? v.hasPack : !inst ? false : v.mc.includes(inst.mc) && (kind !== 'mod' || v.loaders.includes(inst.loader))
-  const installedVer = (v: ProjVersion) => !!inst && (kind === 'mod' ? inst.mods.some(m => m.versionId === v.id) : (inst.content ?? []).some(r => r.versionId === v.id))
+  const installedVer = (v: ProjVersion) => !!inst && (kind === 'mod' ? inst.mods.some(m => m.projectId === hit.id && m.versionId === v.id) : (inst.content ?? []).some(r => r.versionId === v.id))
   const installed = !!proj && !!inst && (kind === 'mod' ? inst.mods.some(m => m.projectId === proj.id) : kind === 'modpack' ? false : !!inst.content?.some(r => r.kind === kind && r.projectId === proj.id && (kind !== 'datapack' || r.world === world)))
   const doInstall = async (versionId: string) => {
     if (!proj) return; setBusy(true)
@@ -70,13 +81,31 @@ function Detail({ g, hit, kind, inst, insts, toast, onClose, onInst, onPack, onS
   const profsFor = (v: ProjVersion) => insts.filter(i => v.mc.includes(i.mc) && (kind !== 'mod' || v.loaders.includes(i.loader)))
   const vopts: Opt[] = cv.map(v => ({ value: v.id, label: `${v.number}${v.id === (compat.s === 'ok' ? compat.rec : '') ? ' ★ önerilen' : ''}`, hint: `${TYPE_TR[v.type]} · ${v.date}` }))
   const iopts: Opt[] = insts.map(i => ({ value: i.id, label: i.name, hint: `${i.mc} · ${LN[i.loader] ?? i.loader}` }))
-  const deps = (selV?.deps ?? []).map(d => ({ ...d, name: proj?.depNames[d.projectId] ?? d.projectId, have: !!inst?.mods.some(m => m.projectId === d.projectId) }))
+  // Kurulu modda bağımlılıklar KURULU sürümün metadata'sından gelir (yoksa kayıttaki 'needs'); yalnızca doğrulanabilir ilişkiler gösterilir
+  const baseDeps = rec ? (instVer ? instVer.deps : (rec.needs ?? []).map(projectId => ({ projectId, type: 'required' }))) : (selV?.deps ?? [])
+  const deps = baseDeps.map(d => ({ ...d, name: proj?.depNames[d.projectId] ?? inst?.mods.find(x => x.projectId === d.projectId)?.title ?? d.projectId, have: inst?.mods.find(x => x.projectId === d.projectId) }))
+  const dependents = rec && inst ? inst.mods.filter(x => x.projectId !== hit.id && x.needs?.includes(hit.id)) : []
   const open2 = (v: ProjVersion) => { setOpen(o => (o === v.id ? null : v.id)); loadChg(v) }
   return (
     <div className="dr wide" role="dialog" aria-label={hit.title}>
-      <div className="dhead"><Thumb src={hit.icon} name={hit.title} size={56} /><div className="dt"><h3>{hit.title}</h3><span className="st">{hit.author} · <Ic n="download" size={12} /> {fmt.format(hit.downloads)} · <Ic n="star" size={12} /> {fmt.format(hit.follows)}</span></div><button className="fc" onClick={onClose} aria-label="Kapat"><Ic n="x" size={14} /> Kapat</button></div>
-      <p className="ddesc seltxt">{hit.desc}</p>
-      <div className="inst"><h5>Kurulum</h5>
+      <div className="dhead"><Thumb src={hit.icon} name={hit.title} size={56} /><div className="dt"><h3>{hit.title}</h3><span className="st">{proj?.author || hit.author || 'Yayıncı bilgisi yok'} · <Ic n="download" size={12} /> {fmt.format(proj?.downloads ?? hit.downloads)} · <Ic n="star" size={12} /> {fmt.format(proj?.follows ?? hit.follows)}</span></div><button className="fc" onClick={onClose} aria-label="Kapat"><Ic n="x" size={14} /> Kapat</button></div>
+      <p className="ddesc seltxt">{hit.desc || proj?.desc || ''}</p>
+      {rec && inst ? <div className="inst mine"><h5>Bu profilde kurulu</h5>
+        <div className="mine-h"><i className={'bdg ' + (rec.enabled ? 'ok' : 'off')}>{rec.enabled ? 'Etkin' : 'Devre dışı'}</i><span className="st">Profil: <b>{inst.name}</b> · MC {inst.mc} · {LN[inst.loader] ?? inst.loader}</span></div>
+        <div className="kv"><span>Kurulu sürüm</span><b>{rec.version || '?'}{instVer ? ` · ${TYPE_TR[instVer.type]} · ${instVer.date}` : ''}</b></div>
+        <div className="kv"><span>Uyumluluk (kurulu sürüm)</span><b>{instVer ? `${mcText(instVer.mc)} · ${instVer.loaders.map(l => LN[l] ?? l).join('/')}` : 'sürüm bilgisi alınamadı'}</b></div>
+        <div className="kv"><span>Dosya</span><b className="seltxt">{rec.file}{rec.enabled ? '' : '.disabled'}{typeof fsize === 'number' ? ` · ${fmtBytes(fsize)}` : fsize === null ? ' · dosya bulunamadı' : ''}</b></div>
+        {act.locked && <div className="cmsg warn"><Ic n="info" size={15} /><span>Oyun hazırlanırken veya çalışırken mod değişikliği yapılamaz.</span></div>}
+        <div className="row" style={{ flexWrap: 'wrap' }}>
+          <button className="btn g sm" disabled={act.locked} onClick={() => void act.toggle(rec)}>{rec.enabled ? 'Devre dışı bırak' : 'Etkinleştir'}</button>
+          <button className="btn g sm" disabled={act.locked} onClick={() => void act.remove(rec)}><Ic n="trash" size={13} /> Kaldır</button>
+          <button className="btn g sm" disabled={upd === 'loading'} onClick={() => void doCheck()}><Ic n="refresh" size={13} /> {upd === 'loading' ? 'Kontrol ediliyor…' : 'Güncellemeyi kontrol et'}</button></div>
+        {upd && upd !== 'loading' && (upd.status === 'update' && upd.latest ? <div className="cmsg ok"><Ic n="check" size={15} /><span>Uyumlu güncelleme mevcut: <b>{rec.version} → {upd.latest.number}</b> ({TYPE_TR[upd.latest.type as 'release'] ?? upd.latest.type} · {upd.latest.date}){upd.missingDeps?.length ? ` · kurulacak bağımlılıklar: ${upd.missingDeps.map(d => d.title).join(', ')}` : ''}</span><button className="btn sm" disabled={act.locked} onClick={() => void act.change(rec, { id: upd.latest!.id, number: upd.latest!.number, deps: upd.missingDeps?.map(d => d.title) })}>Güncelle</button></div>
+          : upd.status === 'current' ? <div className="cmsg ok"><Ic n="check" size={15} /><span>Güncel: profilinle uyumlu daha yeni bir sürüm yok.</span></div>
+          : upd.status === 'none' ? <div className="cmsg warn"><Ic n="info" size={15} /><span>Güncelleme bulunamadı: bu profille uyumlu sürüm listelenmedi.</span></div>
+          : upd.status === 'unverified' ? <div className="cmsg warn"><Ic n="info" size={15} /><span>Uyumluluk doğrulanamadı: kurulu sürümün bilgisi alınamadığı için “daha yeni” denemiyor.</span></div>
+          : <div className="cmsg bad"><Ic n="warn" size={15} /><span>Güncelleme kontrolü başarısız ({upd.kind === 'network' ? 'bağlantı yok' : upd.message}). Bu, modun güncel olduğu anlamına gelmez.</span></div>)}
+      </div> : <div className="inst"><h5>Kurulum</h5>
         {kind !== 'modpack' && <div className="pf-row"><span>Hedef profil</span>{insts.length ? <Select className="fw" value={inst?.id ?? ''} options={iopts} onChange={onSelect} /> : <p className="st" style={{ margin: 0 }}>Henüz profil yok.</p>}</div>}
         {kind === 'modpack' && <p className="st">Paket yeni bir profil olarak kurulur; her sürüm kendi Minecraft sürümü ve yükleyicisiyle gelir.</p>}
         {compat.s === 'loading' && <Skeleton h={40} r={12} />}
@@ -91,11 +120,11 @@ function Detail({ g, hit, kind, inst, insts, toast, onClose, onInst, onPack, onS
         {compat.s === 'ok' && !cv.length && kind === 'modpack' && <div className="cmsg warn"><Ic n="info" size={15} /><span>Kurulabilir paket sürümü yok.</span></div>}
         {kind === 'mod' && inst?.loader === 'vanilla' && <div className="cmsg warn"><Ic n="info" size={15} /><span>Vanilla profilde mod kurulamaz; Fabric, Forge, NeoForge veya Quilt profili seç.</span></div>}
         <button className="btn" disabled={busy || installed || !sel || compat.s !== 'ok' || !cv.length || (kind !== 'modpack' && !inst) || (kind === 'mod' && inst?.loader === 'vanilla') || (kind === 'datapack' && !world)} onClick={() => void doInstall(sel)}>{installed ? 'KURULU ✓' : busy ? 'KURULUYOR…' : kind === 'modpack' ? 'PROFİL OLARAK KUR' : 'KUR'}</button>
-      </div>
+      </div>}
       {err && <ErrorState title={err.kind === 'network' ? 'Bağlantı yok' : 'Ayrıntılar alınamadı'} text={err.msg} onRetry={() => setRetry(x => x + 1)} />}
       {!proj && !err && <div className="dsk"><Skeleton h={14} /><Skeleton h={14} w="80%" /><Skeleton h={120} r={12} /></div>}
       {proj && <>
-        <Tabs tabs={[['gen', 'Genel bakış'], ['sur', `Sürümler (${proj.versions.length})`], ['bag', 'Bağımlılıklar'], ['gal', `Galeri (${proj.gallery.length})`], ['not', 'Notlar'], ['lis', 'Lisans ve bağlantılar']]} value={tab} onChange={setTab} className="dtabs" />
+        <Tabs tabs={[['gen', 'Genel bakış'], ['sur', `Sürümler (${proj.versions.length})`], ['bag', 'Bağımlılıklar'], ['gal', `Galeri (${proj.gallery.length})`], ['not', 'Değişiklik günlüğü'], ['lis', 'Lisans ve bağlantılar']]} value={tab} onChange={setTab} className="dtabs" />
         {tab === 'gen' && <div className="dpane">{proj.body ? <><Markdown text={proj.body} maxChars={more ? undefined : 1800} onLink={u => void openLink(u)} />{proj.body.length > 1800 && <a className="lnk" onClick={() => setMore(m => !m)}>{more ? 'Daha az göster' : 'Tamamını göster'}</a>}</> : <p className="st">Açıklama yok.</p>}
           <div className="chips">{proj.categories.filter(c => CAT_TR[c]).map(c => <span key={c}>{CAT_TR[c]}</span>)}</div></div>}
         {tab === 'sur' && <div className="dpane">
@@ -111,7 +140,7 @@ function Detail({ g, hit, kind, inst, insts, toast, onClose, onInst, onPack, onS
               {open === v.id && <div className="vb">
                 {(v.changelog || chg[v.id]) ? <Markdown text={v.changelog || chg[v.id]} maxChars={2400} onLink={u => void openLink(u)} /> : <p className="st">{chg[v.id] === undefined ? '' : 'Değişiklik notu yükleniyor…'}</p>}
                 {v.deps.length > 0 && <div className="deps"><b>Bağımlılıklar</b>{v.deps.map(d => <span key={d.projectId + d.type} className={'dep ' + d.type}>{proj.depNames[d.projectId] ?? d.projectId} · {DEP_TR[d.type] ?? d.type}</span>)}</div>}
-                {ok ? <button className="btn g sm" disabled={busy || isI || (kind === 'datapack' && !world) || !inst && kind !== 'modpack'} onClick={() => void doInstall(v.id)}>{isI ? 'Kurulu' : 'Bu sürümü kur'}</button> : <div className="incm">
+                {ok ? (rec ? (isI ? <span className="st">Bu profilde kurulu olan sürüm</span> : <button className="btn g sm" disabled={act.locked} onClick={() => void act.change(rec, { id: v.id, number: v.number, older: !!instVer && v.date < instVer.date, deps: v.deps.filter(d => d.type === 'required' && !inst?.mods.some(x => x.projectId === d.projectId)).map(d => proj.depNames[d.projectId] ?? d.projectId) })}>Bu sürüme geç</button>) : <button className="btn g sm" disabled={busy || isI || (kind === 'datapack' && !world) || !inst && kind !== 'modpack'} onClick={() => void doInstall(v.id)}>{isI ? 'Kurulu' : 'Bu sürümü kur'}</button>) : <div className="incm">
                   <p className="st">Bu sürüm seçili profille ({inst ? `MC ${inst.mc}${kind === 'mod' ? ' · ' + LN[inst.loader] : ''}` : 'profil yok'}) uyumlu değil; yalnızca incelenebilir.</p>
                   <div className="row" style={{ flexWrap: 'wrap' }}><button className="btn g sm" onClick={() => setPreset({ name: `${hit.title} ${v.mc[0] ?? ''}`.trim().slice(0, 40), loader: kind === 'mod' ? v.loaders.find(l => ['fabric', 'quilt', 'forge', 'neoforge'].includes(l)) : undefined, mc: v.mc[0] })}>Uygun profil oluştur</button>
                     {ps.length > 0 && <Select className="sm" value="" placeholder="Uyumlu profile geç…" options={ps.map(i => ({ value: i.id, label: i.name, hint: `${i.mc} · ${LN[i.loader] ?? i.loader}` }))} onChange={id => { onSelect(id); setSel(v.id) }} />}</div></div>}
@@ -119,7 +148,13 @@ function Detail({ g, hit, kind, inst, insts, toast, onClose, onInst, onPack, onS
             </div>) })}
           {list.length > page * 30 && <button className="btn g" style={{ width: '100%' }} onClick={() => setPage(p => p + 1)}>DAHA FAZLA GÖSTER ({page * 30}/{list.length})</button>}
         </div>}
-        {tab === 'bag' && <div className="dpane">{selV ? <><p className="st">Seçili sürüm: <b>{selV.number}</b></p>{deps.length ? deps.map(d => <div key={d.projectId + d.type} className="dprow"><b>{d.name}</b><span className={'dep ' + d.type}>{DEP_TR[d.type] ?? d.type}</span>{d.have ? <i className="bdg ok">Kurulu</i> : d.type === 'required' && kind === 'mod' ? <i className="bdg nw">Otomatik kurulacak</i> : null}{d.type === 'incompatible' && d.have && <i className="bdg bad">Çakışıyor!</i>}</div>) : <Empty icon="link" title="Bağımlılık yok" />}</> : <Empty icon="link" title="Önce bir sürüm seç" />}</div>}
+        {tab === 'bag' && <div className="dpane">{(rec || selV) ? <>
+          <p className="st">{rec ? <>Kurulu sürüm: <b>{rec.version || '?'}</b>{!instVer && rec.needs === undefined ? ' · bağımlılık bilgisi doğrulanamadı (eski kayıt)' : ''}</> : <>Seçili sürüm: <b>{selV!.number}</b></>}</p>
+          {deps.length ? deps.map(d => <div key={d.projectId + d.type} className="dprow"><b>{d.name}</b><span className={'dep ' + d.type}>{DEP_TR[d.type] ?? d.type}</span>
+            {d.have ? <i className={'bdg ' + (d.have.enabled ? 'ok' : 'off')}>{d.have.enabled ? 'Kurulu' : 'Devre dışı'}</i> : d.type === 'required' ? (rec ? <><i className="bdg bad">Eksik</i><button className="btn g sm" disabled={act.locked || !inst} onClick={() => void t.mods.install(inst!.id, d.projectId).then(r => { if (r.ok) { onInst(r.instance); toast(`Kuruldu: ${r.installed.join(', ') || d.name}`) } else toast(r.error) })}>Kur</button></> : kind === 'mod' ? <i className="bdg nw">Otomatik kurulacak</i> : null) : d.type === 'optional' ? <i className="bdg">Kurulu değil (isteğe bağlı)</i> : null}
+            {d.type === 'incompatible' && d.have && <i className="bdg bad">Çakışıyor!</i>}</div>) : <Empty icon="link" title="Bağımlılık yok" />}
+          {rec && <><h5 style={{ marginTop: 10 }}>Bu moda bağımlı kurulu modlar</h5>{dependents.length ? dependents.map(x => <div key={x.projectId} className="dprow"><b>{x.title}</b><i className={'bdg ' + (x.enabled ? 'ok' : 'off')}>{x.enabled ? 'Etkin' : 'Devre dışı'}</i></div>) : <p className="st" style={{ margin: 0 }}>Bilinen bağımlı mod yok{inst?.mods.some(x => x.needs === undefined && !x.projectId.startsWith('file-')) ? ' (bazı eski kayıtların bağımlılık bilgisi doğrulanamadı)' : ''}.</p>}</>}
+        </> : <Empty icon="link" title="Önce bir sürüm seç" />}</div>}
         {tab === 'gal' && <div className="dpane">{proj.gallery.length ? <div className="gal">{proj.gallery.map(x => <button key={x.url} className="gi" onClick={() => setShot(x.url)}><img alt={x.title} src={x.url} loading="lazy" decoding="async" /></button>)}</div> : <Empty icon="box" title="Galeri yok" />}</div>}
         {tab === 'not' && <div className="dpane">{selV ? <><Select className="fw" value={sel} options={(proj.versions.slice(0, 200)).map(v => ({ value: v.id, label: v.number, hint: v.date }))} onChange={v => { setSel(v); const x = proj.versions.find(y => y.id === v); if (x) loadChg(x) }} searchable /><div style={{ height: 10 }} />{selV.changelog || chg[selV.id]?.trim() ? <Markdown text={selV.changelog || chg[selV.id]} onLink={u => void openLink(u)} /> : <p className="st">{chg[selV.id] === undefined && !selV.changelog ? <button className="btn g sm" onClick={() => loadChg(selV)}>Değişiklik notunu yükle</button> : 'Bu sürüm için değişiklik notu yok.'}</p>}</> : <Empty icon="info" title="Önce bir sürüm seç" />}</div>}
         {tab === 'lis' && <div className="dpane"><div className="kv"><span>Lisans</span><b>{proj.license || 'belirtilmemiş'}</b></div>
@@ -148,24 +183,19 @@ const Row = memo(function Row({ h, desc, mark, onOpen }: { h: ModHit; desc: stri
 })
 
 // ---------- Kurulu içerik ----------
-function Installed({ inst, toast, put }: { inst: Inst; toast: (m: string) => void; put: (i: Inst) => void }) {
-  const t = window.tank!, [busy, setBusy] = useState<string | null>(null), [checked, setChecked] = useState(false)
-  const [upd, setUpd] = useState<ModUpdate[]>([]), [cu, setCu] = useState<{ kind: string; projectId: string; world?: string; from: string; to: string }[]>([]), [pk, setPk] = useState<PackCheck | null>(null)
-  useEffect(() => { setUpd([]); setCu([]); setPk(null); setChecked(false) }, [inst.id])
+const backfilled = new Set<string>() // oturum başına profil başına bir kez (kontrolsüz API isteği yok)
+function Installed({ inst, toast, put, locked, onOpen }: { inst: Inst; toast: (m: string) => void; put: (i: Inst) => void; locked: boolean; onOpen: (m: ModRec) => void }) {
+  const t = window.tank!, act = modActions(inst, put, toast, locked), [busy, setBusy] = useState<string | null>(null), [checked, setChecked] = useState(false)
+  const [upd, setUpd] = useState<ModUpdate[]>([]), [cu, setCu] = useState<{ kind: string; projectId: string; world?: string; from: string; to: string }[]>([]), [pk, setPk] = useState<PackCheck | null>(null), [unk, setUnk] = useState(0)
+  useEffect(() => { setUpd([]); setCu([]); setPk(null); setChecked(false); setUnk(0) }, [inst.id])
+  // v0.1.9 öncesi kayıtların bağımlılık bilgisi (needs) proje/sürüm kimliklerinden doğrulanarak bir kez tamamlanır
+  useEffect(() => { if (backfilled.has(inst.id) || !inst.mods.some(m => m.needs === undefined && !m.projectId.startsWith('file-'))) return; backfilled.add(inst.id); t.mods.backfill(inst.id).then(r => { if (r.ok) { put(r.instance); setUnk(r.unknown) } }) }, [inst.id])
   const check = async () => {
     setBusy('check'); const [a, b] = await Promise.all([t.mods.check(inst.id), t.cont.check(inst.id)]); setBusy(null)
     if (!a.ok) return toast(a.error); if (!b.ok) return toast(b.error)
     setUpd(a.updates); setCu(b.updates); setChecked(true); const n = a.updates.length + b.updates.length, f = a.failed + b.failed
-    toast(n ? `${n} güncelleme var.` : f ? `${f} öğe kontrol edilemedi; kalanlar güncel.` : 'Her şey güncel.')
+    toast(n ? `${n} güncelleme var.` : f ? `${f} öğe kontrol edilemedi; kalanlar güncel değil, “bilinmiyor”.` : 'Her şey güncel.')
   }
-  const updMod = async (m: ModRec) => { setBusy(m.projectId); const r = await t.mods.update(inst.id, m.projectId); setBusy(null); if (r.ok) { put(r.instance); setUpd(u => u.filter(x => x.projectId !== m.projectId)) } else toast(r.error) }
-  const withDeps = async (m: ModRec, verb: string, call: (force: boolean) => ReturnType<typeof t.mods.toggle>) => {
-    let r = await call(false)
-    if (!r.ok && r.kind === 'dependents') { if (!(await confirmDialog({ title: `“${m.title}” ${verb}?`, text: `${r.list?.join(', ')} bu modu gerektiriyor. Devam edersen bu modlar oyunda hata verebilir.`, ok: 'Yine de devam et', danger: true }))) return; r = await call(true) }
-    if (r.ok) put(r.instance); else toast(r.error)
-  }
-  const togMod = (m: ModRec) => withDeps(m, m.enabled ? 'devre dışı bırakılsın mı' : 'etkinleştirilsin mi', f => t.mods.toggle(inst.id, m.projectId, f))
-  const rmMod = async (m: ModRec) => { if (!(await confirmDialog({ title: `“${m.title}” kaldırılsın mı?`, text: 'Mod dosyası profilden silinir.', ok: 'Kaldır', danger: true }))) return; await withDeps(m, 'kaldırılsın mı', f => t.mods.uninstall(inst.id, m.projectId, f)) }
   const same = (a: { kind: string; projectId: string; world?: string }, c: ContentRec) => a.kind === c.kind && a.projectId === c.projectId && a.world === c.world
   const updCont = async (c: ContentRec) => { setBusy(c.projectId + c.kind); const r = await t.cont.update(inst.id, c.kind, c.projectId, c.world); setBusy(null); if (r.ok) { put(r.instance); setCu(u => u.filter(x => !same(x, c))) } else toast(r.error) }
   const rmCont = async (c: ContentRec) => { if (!(await confirmDialog({ title: `“${c.title}” kaldırılsın mı?`, ok: 'Kaldır', danger: true }))) return; const r = await t.cont.remove(inst.id, c.kind, c.projectId, c.world); if (r.ok) put(r.instance); else toast(r.error) }
@@ -176,19 +206,23 @@ function Installed({ inst, toast, put }: { inst: Inst; toast: (m: string) => voi
   }
   const ident = async () => { setBusy('ident'); const r = await t.pack.identify(inst.id); setBusy(null); if (r.ok) { put(r.instance); toast('Paket modları tanındı.') } else toast(r.error) }
   const unknown = inst.mods.filter(m => m.projectId.startsWith('file-')).length
-  const status = (enabled: boolean, u: unknown) => !enabled ? <i className="bdg off">Devre dışı</i> : u ? <i className="bdg nw">Güncelleme var</i> : checked ? <i className="bdg lt">Güncel</i> : <i className="bdg ok">Etkin</i>
+  const missing = (m: ModRec) => (m.needs ?? []).filter(n => !inst.mods.some(x => x.projectId === n && x.enabled)) // eksik veya etkin olmayan zorunlu bağımlılıklar
+  const nameOf = (id: string) => inst.mods.find(x => x.projectId === id)?.title ?? id
+  const status = (m: ModRec, u: unknown) => !m.enabled ? <i className="bdg off">Devre dışı</i> : u ? <i className="bdg nw">Güncelleme var</i> : checked ? <i className="bdg lt">Güncel</i> : <i className="bdg ok">Etkin</i>
   return (<>
     <div className="tools"><button className="btn g" disabled={busy === 'check' || (!inst.mods.length && !inst.content?.length)} onClick={() => void check()}><Ic n="refresh" size={14} /> {busy === 'check' ? 'KONTROL EDİLİYOR…' : 'GÜNCELLEMELERİ KONTROL ET'}</button>
       {inst.pack && <button className="btn g" disabled={busy === 'pack'} onClick={() => void packChk()}>PAKET GÜNCELLEMESİNİ DENETLE</button>}
       {unknown > 0 && <button className="btn g" disabled={busy === 'ident'} onClick={() => void ident()}>MODLARI TANI ({unknown})</button>}</div>
+    {locked && <div className="cmsg warn"><Ic n="info" size={15} /><span>Oyun hazırlanırken veya çalışırken mod değişikliği yapılamaz.</span></div>}
+    {unk > 0 && <p className="st" style={{ margin: '0 0 8px' }}>{unk} modun bağımlılık bilgisi doğrulanamadı (eski kayıt veya bağlantı sorunu); bu modlar için bağımlılık uyarıları eksik olabilir.</p>}
     {pk?.latest && <div className="lodp"><div className="mt"><b>Paket güncellemesi var: {pk.current.number || 'mevcut'} → {pk.latest.number}</b><span style={{ whiteSpace: 'normal' }}>Senin eklediğin modlar, dünyaların ve düzenlediğin ayar dosyaları korunur.</span></div><button className="btn" disabled={busy === 'pack'} onClick={() => void packUpd()}>GÜNCELLE</button></div>}
     {!inst.mods.length && !inst.content?.length && <Empty icon="mods" title="Bu profilde henüz içerik yok" text="Diğer sekmelerden mod, shader, kaynak veya veri paketi kurabilirsin." />}
-    {inst.mods.map(m => { const u = upd.find(x => x.projectId === m.projectId); return (
+    {inst.mods.map(m => { const u = upd.find(x => x.projectId === m.projectId), miss = missing(m), local = m.projectId.startsWith('file-'); return (
       <div className={'mrow2 inrow' + (m.enabled ? '' : ' dis')} key={m.projectId}>
-        <div className="dimable"><Thumb src={m.icon} name={m.title} size={48} />
-          <div className="mbody"><div className="mtop"><b>{m.title}</b>{status(m.enabled, u)}{m.dep && <i className="bdg">bağımlılık</i>}{m.pack && <i className="bdg">paket</i>}</div>
+        <div className="dimable clk" role="button" tabIndex={0} title="Ayrıntıları aç" onClick={() => onOpen(m)} onKeyDown={e => { if (e.key === 'Enter') onOpen(m) }}><Thumb src={m.icon} name={m.title} size={48} />
+          <div className="mbody"><div className="mtop"><b>{m.title}</b>{status(m, u)}{local && <i className="bdg" title="Modrinth ile eşleşmedi: güncelleme ve sürüm değiştirme kapalı">Yerel</i>}{m.dep && <i className="bdg">bağımlılık</i>}{m.pack && <i className="bdg">paket</i>}{miss.length > 0 && <i className="bdg bad" title={miss.map(nameOf).join(', ')}>Eksik bağımlılık: {miss.map(nameOf).slice(0, 2).join(', ')}{miss.length > 2 ? '…' : ''}</i>}</div>
             <p className="mdesc">{m.version ? `Sürüm ${m.version} · ` : ''}{m.file}{m.enabled ? '' : '.disabled'}</p>{u && <span className="upb">{u.from} → {u.to}</span>}</div></div>
-        <div className="mside row">{u && <button className="btn" disabled={busy === m.projectId} onClick={() => void updMod(m)}>{busy === m.projectId ? '…' : 'GÜNCELLE'}</button>}<Toggle on={m.enabled} onChange={() => void togMod(m)} label={m.enabled ? 'Devre dışı bırak' : 'Etkinleştir'} /><button className="btn g sm" onClick={() => void rmMod(m)}><Ic n="trash" size={14} /> Kaldır</button></div>
+        <div className="mside row">{u && <button className="btn" disabled={locked || busy === m.projectId} onClick={() => void act.change(m, { id: '', number: u.to }).then(ok => { if (ok) setUpd(x => x.filter(y => y.projectId !== m.projectId)) })}>GÜNCELLE</button>}<Toggle on={m.enabled} onChange={() => void act.toggle(m)} label={m.enabled ? 'Devre dışı bırak' : 'Etkinleştir'} disabled={locked} /><button className="btn g sm" disabled={locked} onClick={() => void act.remove(m)}><Ic n="trash" size={14} /> Kaldır</button></div>
       </div>) })}
     {(inst.content ?? []).map(c => { const u = cu.find(x => same(x, c)); return (
       <div className="mrow2 inrow" key={c.kind + c.projectId + (c.world ?? '')}>
@@ -197,6 +231,18 @@ function Installed({ inst, toast, put }: { inst: Inst; toast: (m: string) => voi
       </div>) })}
   </>)
 }
+// Modrinth ile eşleşmeyen (yerel) mod: yalnızca yerelde doğrulanabilen bilgi ve yönetim
+function LocalMod({ m, inst, act, onClose }: { m: ModRec; inst: Inst; act: ReturnType<typeof modActions>; onClose: () => void }) {
+  const [size, setSize] = useState<number | null | undefined>(undefined)
+  useEffect(() => { window.tank?.mods.fsize(inst.id, m.projectId).then(r => setSize(r.ok ? r.size : null)) }, [m.projectId, m.enabled])
+  return <Modal onClose={onClose} width={520} label={m.title} closable>
+    <h3 style={{ margin: 0 }}>{m.title}</h3>
+    <div className="cmsg warn"><Ic n="info" size={15} /><span>Bu mod Modrinth ile eşleştirilemedi (elle eklenmiş veya eski kayıt). Güncelleme ve sürüm değiştirme kapalı; dosya adından tahmin edilerek eşleştirme yapılmaz.</span></div>
+    <div className="kv"><span>Durum</span><b>{m.enabled ? 'Etkin' : 'Devre dışı'}</b></div><div className="kv"><span>Dosya</span><b className="seltxt">{m.file}{m.enabled ? '' : '.disabled'}</b></div>
+    <div className="kv"><span>Boyut</span><b>{typeof size === 'number' ? fmtBytes(size) : size === null ? 'dosya bulunamadı' : '…'}</b></div><div className="kv"><span>Profil</span><b>{inst.name} · MC {inst.mc} · {LN[inst.loader] ?? inst.loader}</b></div>
+    <div className="acts"><button className="btn g" disabled={act.locked} onClick={() => void act.toggle(m)}>{m.enabled ? 'Devre dışı bırak' : 'Etkinleştir'}</button><button className="btn g" disabled={act.locked} onClick={() => void act.remove(m).then(onClose)}>Kaldır</button></div>
+  </Modal>
+}
 
 export default function ModLibrary({ toast, g, p, query }: { toast: (m: string) => void; g: Game; p: Profiles; query?: { q: string; n: number } }) {
   const api = window.tank?.mods
@@ -204,7 +250,7 @@ export default function ModLibrary({ toast, g, p, query }: { toast: (m: string) 
   const inst = insts?.find(i => i.id === selId) ?? insts?.[0]
   const [tab, setTab] = useState<Tab>('mod'), [view, setViewS] = useState<View>(saved.mod ?? DEF)
   const [hits, setHits] = useState<ModHit[]>([]), [total, setTotal] = useState(0), [loading, setLoading] = useState(true), [err, setErr] = useState<{ msg: string; kind?: string } | null>(null), [cats, setCats] = useState<string[]>([])
-  const [hitsKey, setHitsKey] = useState(''), [detail, setDetail] = useState<ModHit | null>(null), [form, setForm] = useState(false), [provs, setProvs] = useState<ProviderInfo[]>([]), [, setTr] = useState(0), [hitsQ, setHitsQ] = useState('')
+  const [hitsKey, setHitsKey] = useState(''), [detail, setDetail] = useState<ModHit | null>(null), [localMod, setLocalMod] = useState<ModRec | null>(null), [form, setForm] = useState(false), [provs, setProvs] = useState<ProviderInfo[]>([]), [, setTr] = useState(0), [hitsQ, setHitsQ] = useState('')
   const seq = useRef(latest()), hold = useRef<HTMLElement | null>(null)
   const setView = (v: Partial<View>) => setViewS(o => { const n = { ...o, ...v }; saved[tab] = n; return n })
   useEffect(() => { window.tank?.prov.list().then(r => { if (r.ok) setProvs(r.providers) }) }, [])
@@ -264,7 +310,7 @@ export default function ModLibrary({ toast, g, p, query }: { toast: (m: string) 
         <button className="btn" onClick={() => setForm(true)}>+ YENİ PROFİL</button>
       </div>
       <Tabs tabs={TABS.map(([k, v]) => [k, v + (k === 'installed' && inst ? ` (${inst.mods.length + (inst.content?.length ?? 0)})` : '')] as [Tab, string])} value={tab} onChange={switchTab} />
-      {tab === 'installed' ? (inst ? <Installed inst={inst} toast={toast} put={put} /> : <Empty icon="folder" title="Henüz profil yok" />) : (<>
+      {tab === 'installed' ? (inst ? <Installed inst={inst} toast={toast} put={put} locked={g.busy || g.live} onOpen={m => (m.projectId.startsWith('file-') ? setLocalMod(m) : setDetail({ id: m.projectId, slug: '', title: m.title, desc: '', icon: m.icon, author: '', downloads: 0, follows: 0, cats: [], loaders: [], cover: null, updated: '', type: 'mod' }))} /> : <Empty icon="folder" title="Henüz profil yok" />) : (<>
         <div className="tools ftools">
           <label className="srch"><Ic n="search" size={15} /><input value={view.q} onChange={e => setView({ q: e.target.value })} placeholder={`${TABS.find(x => x[0] === tab)?.[1]} ara…`} aria-label="Ara" />{view.q && <button className="clr" aria-label="Aramayı temizle" onClick={() => setView({ q: '' })}><Ic n="x" size={13} /></button>}</label>
           {tab !== 'datapack' && <Select value={view.cat} options={catOpts} onChange={v => setView({ cat: v })} searchable={cats.length > 8} minWidth={200} title="Kategori" />}
@@ -282,7 +328,8 @@ export default function ModLibrary({ toast, g, p, query }: { toast: (m: string) 
           {!err && !loading && shown.length > 0 && hits.length < total && <button className="btn g" style={{ width: '100%' }} onClick={() => run(hits.length)}>DAHA FAZLA YÜKLE ({hits.length}/{total})</button>}
           {!err && <p className="st fnote">Açıklamalar otomatik çevrilir (Ayarlar → Görünüm’den kapatılabilir); çeviri hatalı olabilir. “En çok takip edilen” sıralaması takipçi sayısına dayanır.</p>}
         </div></>)}
-      {detail && kind && <Detail g={g} hit={detail} kind={kind} inst={inst} insts={insts ?? []} toast={toast} onClose={() => setDetail(null)} onInst={put} onPack={i => { put(i); setSelId(i.id); setTab('installed') }} onSelect={setSelId} />}
+      {localMod && inst && <LocalMod m={inst.mods.find(x => x.projectId === localMod.projectId) ?? localMod} inst={inst} act={modActions(inst, put, toast, g.busy || g.live)} onClose={() => setLocalMod(null)} />}
+      {detail && <Detail g={g} hit={detail} kind={kind ?? 'mod'} inst={inst} insts={insts ?? []} toast={toast} onClose={() => setDetail(null)} onInst={put} onPack={i => { put(i); setSelId(i.id); setTab('installed') }} onSelect={setSelId} />}
       {form && <ProfileForm g={g} toast={toast} onClose={() => setForm(false)} onSaved={i => { put(i); setSelId(i.id); setForm(false); toast(`“${i.name}” oluşturuldu.`) }} />}
       <span ref={hold as never} hidden />
     </section>

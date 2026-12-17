@@ -1,8 +1,8 @@
 import fs from 'fs'
 import path from 'path'
 
-export interface Settings { ramMb: number; resolution: string; fullscreen: boolean; javaAuto: boolean; javaPath: string; gameDir: string; minimizeOnLaunch: boolean; autoUpdate: boolean; betaUpdates: boolean; renderDistance: number; uiScale: number; translate: boolean; startWithWindows: boolean }
-export const DEFAULTS: Settings = { ramMb: 4096, resolution: '1920x1080', fullscreen: false, javaAuto: true, javaPath: '', gameDir: '', minimizeOnLaunch: false, autoUpdate: true, betaUpdates: true, renderDistance: 0, uiScale: 90, translate: true, startWithWindows: false }
+export interface Settings { homeNews: boolean; homeUpdates: boolean; ramMb: number; resolution: string; fullscreen: boolean; javaAuto: boolean; javaPath: string; gameDir: string; minimizeOnLaunch: boolean; autoUpdate: boolean; betaUpdates: boolean; renderDistance: number; uiScale: number; translate: boolean; startWithWindows: boolean }
+export const DEFAULTS: Settings = { homeNews: true, homeUpdates: true, ramMb: 4096, resolution: '1920x1080', fullscreen: false, javaAuto: true, javaPath: '', gameDir: '', minimizeOnLaunch: false, autoUpdate: true, betaUpdates: true, renderDistance: 0, uiScale: 90, translate: true, startWithWindows: false }
 
 // Renderer'dan veya diskten gelen her değer burada doğrulanır; geçersiz alan varsayılana döner.
 export function sanitize(raw: unknown, maxRamMb = 32768): Settings {
@@ -23,6 +23,7 @@ export function sanitize(raw: unknown, maxRamMb = 32768): Settings {
     uiScale: typeof r.uiScale === 'number' && Number.isFinite(r.uiScale) ? Math.min(120, Math.max(70, Math.round(r.uiScale / 5) * 5)) : 90,
     translate: r.translate !== false,
     startWithWindows: r.startWithWindows === true,
+    homeNews: r.homeNews !== false, homeUpdates: r.homeUpdates !== false, // eski ayar dosyalarında yok: varsayılan açık (görünüm kendiliğinden değişmez)
     autoUpdate: r.autoUpdate !== false,
     betaUpdates: r.betaUpdates !== false,
   }

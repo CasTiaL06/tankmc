@@ -29,7 +29,8 @@ export default function VersionPicker({ all, value, onChange, allowed, disabled,
     const out: Row[] = [], ql = q.trim().toLowerCase(), match = (v: GameVer) => ok(v) && (!ql || v.id.toLowerCase().includes(ql))
     if (kind === 'installed') {
       const l = (info ?? []).filter(e => !ql || e.id.toLowerCase().includes(ql)).sort((a, b) => b.size - a.size)
-      out.push({ k: 'h', label: info === null ? 'Kurulu sürümler yükleniyor…' : `Kurulu sürümler (${l.length})` }); for (const e of l) { const g = byId.get(e.id); if (e.kind === 'vanilla' && g) out.push({ k: 'v', v: g, key: 'i' + e.id }); else out.push({ k: 'i', e, key: 'i' + e.id }) }
+      if (info === null || !l.length) return out // boş durumda tek bir mesaj gösterilir (başlık tekrarı yok)
+      out.push({ k: 'h', label: `Kurulu sürümler (${l.length})` }); for (const e of l) { const g = byId.get(e.id); if (e.kind === 'vanilla' && g) out.push({ k: 'v', v: g, key: 'i' + e.id }); else out.push({ k: 'i', e, key: 'i' + e.id }) }
       return out
     }
     if (!ql) {
@@ -80,7 +81,7 @@ export default function VersionPicker({ all, value, onChange, allowed, disabled,
         <div className="sq"><Ic n="search" size={14} /><input autoFocus value={q} placeholder="Sürüm ara (örn. 1.21, 24w, pre)…" onChange={e => { setQ(e.target.value); setHi(0) }} aria-label="Sürüm ara" /></div>
         <div className="vkinds" role="tablist">{KINDS.map(k => <button key={k} role="tab" aria-selected={kind === k} className={'vkc' + (kind === k ? ' on' : '')} onClick={() => { setKind(k); setHi(0); try { if (k !== 'installed') localStorage.setItem('tc.vk', k) } catch { /* yok say */ } }}>{k === 'all' ? 'Tümü' : k === 'installed' ? 'Kurulu' : VK_TR[k]}</button>)}</div>
         <div ref={list} className="sl vl" role="listbox" onScroll={e => setSt((e.currentTarget as unknown as HTMLElement).scrollTop)} style={{ maxHeight: Math.min(380, pos.maxH + 20) }}>
-          {!items.length && !rows.some(r => r.k === 'i') && <div className="se">{kind === 'installed' ? (info === null ? 'Yükleniyor…' : 'Kurulu sürüm yok') : allowed && !allowed.size ? 'Desteklenen sürümler yükleniyor…' : 'Eşleşen sürüm yok'}</div>}
+          {!items.length && !rows.some(r => r.k === 'i') && <div className="se">{kind === 'installed' ? (info === null ? 'Yükleniyor…' : q ? 'Eşleşen kurulu sürüm yok' : 'Henüz indirilmiş sürüm yok') : allowed && !allowed.size ? 'Desteklenen sürümler yükleniyor…' : 'Eşleşen sürüm yok'}</div>}
           <div style={{ height: rows.length * ROW, position: 'relative' }}>
             {rows.slice(first, last).map((r, k) => {
               const at = first + k, style = { position: 'absolute', top: at * ROW, left: 0, right: 0, height: ROW } as CSSProperties

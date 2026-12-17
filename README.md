@@ -118,7 +118,7 @@ build/      uygulama ikonu
 9. **Ayarlar → Launcher → Tanılama:** uygulamayı 3–5 kez kapat/aç; soğuk/sıcak açılış ortalamaları ve bellek değerlerini not et (v0.1.6’daki 149 MB ile karşılaştır).
 10. **Yeniden başlatma sonrası:** profiller, modlar, sunucular, ayarlar korunmalı.
 
-## v0.1.9 ek manuel testler (Windows)
+## v0.1.9 manuel testleri (Windows)
 1. **Siyah ekran:** Görev Yöneticisi’nden uygulamayı sonlandır, tekrar aç (5 kez); ayrıca başka pencerenin arkasında açılmasını sağlayıp ilk kez öne getir.
 2. **Mod Paketleri/Shader’lar:** sonuçlar yüklendikten sonra aktif sekmeye 5 kez tıkla; sonuçlar kalmalı.
 3. **Sunucu ikonu:** bir sunucu ekle, ikon görününce uygulamayı kapat-aç; Sunucular’a girince ikon hemen görünmeli.
@@ -131,3 +131,17 @@ build/      uygulama ikonu
 
 ## Testler
 `npm test` (Node 22.6+) tüm otomatik testleri çalıştırır; `npm test md` tek bir dosyayı seçer.
+
+## v0.2.0 manuel test listesi (Windows) — yalnızca değişen özellikler ve kritik regresyonlar
+1. **Üst çubuk:** arama kutusu ile bildirim simgesi arasında gri şerit olmamalı (ana sayfa, Kütüphane, Sunucular).
+2. **Ana sayfa düzeni:** Ayarlar → Görünüm: Duyurular/Son güncellenenler 4 kombinasyonu; ikisi kapalıyken sağ sütun kalkmalı, içerik genişlemeli; yeniden başlatınca seçim korunmalı.
+3. **Öne çıkanlar:** bir kez açıp uygulamayı kapat-aç; ana sayfada kartlar ve görseller hemen görünmeli; internet kapalıyken de kayıtlı kopya görünmeli.
+4. **Kurulu mod ayrıntısı:** Kütüphane → profil → Mod yönetimi → Kurulu → mod adına tıkla: kurulu sürüm, durum, boyut; etkinleştir/devre dışı/kaldır; “Güncellemeyi kontrol et”.
+5. **Güncelleme/sürüme geçiş:** eski bir mod sürümü kur, güncelle; devre dışıyken güncelle (devre dışı kalmalı); daha eski sürüme geç; interneti kesip dene (eski sürüm bozulmamalı).
+6. **Bağımlılık:** Fabric API'ye bağlı bir modu kur; Fabric API'yi devre dışı bırakmayı/kaldırmayı dene (uyarı ve etkilenen modlar listelenmeli); “Eksik bağımlılık” rozeti; yerel (elle eklenmiş) bir JAR'ın panelinde güncelleme düğmesi olmamalı.
+7. **Oyun çalışırken:** profili başlat, mod değişikliği yapmayı dene (engellenmeli).
+8. **Java rozeti:** otomatik Java'yı kapatıp Java seçmeden alt çubuk: kısa kırmızı rozet, ipucunda ayrıntı.
+9. **Sürüm seçici → Kurulu:** hiç sürüm yokken tek mesaj.
+10. **Tanılama:** güncelleme sonrası ilk açılışta türü “Güncelleme sonrası ilk açılış” görünmeli.
+
+`npm test` (Node 22.6+) tüm otomatik testleri çalıştırır.

@@ -20,6 +20,9 @@ import * as jd from './javadetect'
 import { planTarget } from './launchtarget'
 import * as perf from './perf'
 import * as sicons from './srvicons'
+import * as ic from './imgcache'
+import * as ft from './featured'
+import * as rl from './runlock'
 import * as vm from './vermgr'
 import { javaCheck } from './javacheck'
 import { performance } from 'perf_hooks'
@@ -91,13 +94,14 @@ ipcMain.handle('game:play', async (_e, id: unknown, address: unknown, profileId:
   // Görüş mesafesi (0 = oyunun kendi ayarı): her başlatmada oyun klasöründeki options.txt'ye yazılır
   if (cfg.renderDistance > 0) { try { gameopts.applyOptions(profileDir ?? (cfg.gameDir || path.join(data.dir, 'minecraft')), { renderDistance: String(cfg.renderDistance) }) } catch { /* yazılamadı: oyun yine başlar */ } }
   const acc = accounts.load(data.dir), offAcc = acc.active === 'ms' ? undefined : acc.offline.find(o => o.id === acc.active), off = offAcc ? { name: offAcc.name, uuid: offAcc.uuid } : undefined
+  rl.setActive(plan.instId ?? null)
   const label = profileName ? `${profileName} · ${version}` : `Vanilla ${version}`; let started = 0
   const t = dl.start('game', `Minecraft ${version}${loader && loader !== 'vanilla' ? ' · ' + loader : ''}${profileName ? ' · ' + profileName : ''}`)
   void game.play(version, (ch, p) => {
     win.webContents.send(ch, p)
     const st = ch === 'game:state' ? (p as { state: string }).state : ''
     if (st === 'running') { started = Date.now(); try { os.setPriority(process.pid, os.constants.priority.PRIORITY_BELOW_NORMAL) } catch { /* izin yok */ } } // oyun CPU'yu daha rahat kullansın
-    if (st === 'exited' || st === 'error') { try { os.setPriority(process.pid, os.constants.priority.PRIORITY_NORMAL) } catch { /* yok say */ } }
+    if (st === 'exited' || st === 'error') { rl.clearActive(); try { os.setPriority(process.pid, os.constants.priority.PRIORITY_NORMAL) } catch { /* yok say */ } }
     if ((st === 'exited' || st === 'error') && started) { stats.record(data.dir, { start: started, end: Date.now(), label, version }); started = 0 }
     if (st === 'running' && cfg.minimizeOnLaunch) win.minimize()
     if ((st === 'exited' || st === 'error') && win.isMinimized()) { win.restore(); win.focus() }
@@ -140,6 +144,7 @@ ipcMain.handle('servers:ping', async (_e, address: unknown) => {
 })
 // Mod kütüphanesi (Modrinth). Ağ ve dosya işlemleri yalnızca ana süreçte yapılır; renderer'a ham erişim verilmez.
 const h = (ch: string, fn: (...a: any[]) => unknown) => ipcMain.handle(ch, async (_e, ...a) => { try { return { ok: true, ...(await fn(...a) as object) } } catch (e) { return { ok: false, error: (e as Error).message, kind: (e as { kind?: string }).kind, list: (e as { list?: string[] }).list } } })
+const free = (i: unknown) => rl.assertFree(String(i)) // oyun o profil için çalışırken/hazırlanırken dosya değişikliği yapılmaz
 const mctx = () => ({ root: data.dir, api: { getJson: mr.getJson, postJson: mr.postJson, getBytes: (u: string) => mr.getBytes(u) } })
 // Açıklama çevirisi: ücretsiz MyMemory servisi, önbellekli ve günlük sınırlı; olmazsa özgün metin gösterilir
 const decode = (s: string) => s.replace(/&#39;|&apos;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&')
@@ -226,6 +231,15 @@ h('java:detect', async (force: unknown) => {
 })
 h('java:validate', async (p: unknown) => { const r = await jd.validate(p); if (!r.ok) throw new Error(r.error); return { info: r.info } })
 h('java:required', async (mc: unknown) => ({ req: await game.javaRequirement(String(mc)) }))
+// ---- Öne çıkan içerik: kalıcı liste + disk görsel önbelleği (açılışı/ana sayfayı bloke etmez) ----
+const imgFetch: ic.Fetcher = async (url: string) => { const r = await fetch(url, { signal: AbortSignal.timeout(8000), headers: { 'User-Agent': mr.UA } }); if (Number(r.headers.get('content-length') ?? 0) > ic.MAX_IMG) return { status: 413, buf: Buffer.alloc(0) }; return { status: r.status, buf: Buffer.from(await r.arrayBuffer()) } }
+h('img:get', async (urls: unknown, fetchMissing: unknown) => ({ map: await ic.getMany(data.dir, Array.isArray(urls) ? urls : [], imgFetch, fetchMissing === true) }))
+let featRefreshing = false
+async function refreshFeatured() {
+  if (featRefreshing) return; featRefreshing = true
+  try { const r = await mr.search({ query: '', type: 'mod', sort: 'downloads' }), hits = ft.save(data.dir, r.hits.slice(0, 4)); if (hits.length) { void ic.getMany(data.dir, hits.flatMap(x => [x.icon, x.cover]), imgFetch, true); win?.webContents.send('featured:update', { hits, at: Date.now() }) } } catch { /* çevrimdışı: mevcut kopya kalır */ } finally { featRefreshing = false }
+}
+h('featured:get', () => { const c = ft.load(data.dir); if (ft.needsRefresh(c ? c.at : null)) void refreshFeatured(); return { hits: c?.hits ?? [], at: c?.at ?? 0 } })
 const vdir = () => path.join(settings.load(data.dir).gameDir || path.join(app.getPath('userData'), 'minecraft'), 'versions')
 h('versions:info', async () => {
   const insts = mi.loadAll(mctx()), ids = game.installedVersions(settings.load(data.dir).gameDir), out: { id: string; kind: string; mc: string; loader?: string; size: number; usedBy: string[] }[] = []
@@ -283,12 +297,12 @@ h('prof:import', async () => {
 })
 const ck = (k: unknown) => { if (k !== 'shader' && k !== 'resourcepack' && k !== 'datapack') throw new Error('Geçersiz içerik türü'); return k }
 const w = (x: unknown) => (x == null || x === '' ? undefined : String(x))
-h('cont:install', (i: unknown, k: unknown, p: unknown, v: unknown, wd: unknown) => withTask('mod', 'İçerik kuruluyor…', c => ct.installContent(c, String(i), ck(k), String(p), w(v), w(wd)), () => 'İçerik kuruldu'))
-h('cont:remove', (i: unknown, k: unknown, p: unknown, wd: unknown) => ct.removeContent(mctx(), String(i), ck(k), String(p), w(wd)))
+h('cont:install', (i: unknown, k: unknown, p: unknown, v: unknown, wd: unknown) => (free(i), withTask('mod', 'İçerik kuruluyor…', c => ct.installContent(c, String(i), ck(k), String(p), w(v), w(wd)), () => 'İçerik kuruldu')))
+h('cont:remove', (i: unknown, k: unknown, p: unknown, wd: unknown) => (free(i), ct.removeContent(mctx(), String(i), ck(k), String(p), w(wd))))
 h('cont:check', (i: unknown) => ct.checkContentUpdates(mctx(), String(i)))
-h('cont:update', (i: unknown, k: unknown, p: unknown, wd: unknown) => withTask('mod', 'İçerik güncelleniyor…', c => ct.updateContent(c, String(i), ck(k), String(p), w(wd)), () => 'İçerik güncellendi'))
+h('cont:update', (i: unknown, k: unknown, p: unknown, wd: unknown) => (free(i), withTask('mod', 'İçerik güncelleniyor…', c => ct.updateContent(c, String(i), ck(k), String(p), w(wd)), () => 'İçerik güncellendi')))
 h('pack:check', (i: unknown) => mi.packCheck(mctx(), String(i)))
-h('pack:update', (i: unknown, v: unknown) => withTask('pack', 'Paket güncelleniyor…', c => mi.updatePack(c, String(i), w(v)), r => `Paket güncellendi: ${r.instance.name}`))
+h('pack:update', (i: unknown, v: unknown) => (free(i), withTask('pack', 'Paket güncelleniyor…', c => mi.updatePack(c, String(i), w(v)), r => `Paket güncellendi: ${r.instance.name}`)))
 h('pack:identify', (i: unknown) => mi.identifyMods(mctx(), String(i)))
 h('stats:get', () => ({ stats: stats.summarize(stats.loadSessions(data.dir)) }))
 h('news:get', async () => { const items = (await news.latest()).map(x => ({ ...x, desc: x.text })); await trList(items); return { news: items.map(({ desc, ...x }) => ({ ...x, text: desc })) } })
@@ -298,11 +312,15 @@ h('mods:instances', () => ({ instances: mi.loadAll(mctx()) }))
 h('mods:create', (n: unknown, mc: unknown, ld: unknown, lv: unknown) => mi.createInstance(mctx(), String(n), String(mc), String(ld), lv ? String(lv) : undefined))
 h('mods:delete', (id: unknown) => mi.deleteInstance(mctx(), String(id)))
 h('mods:versions', (k: unknown, p: unknown, i: unknown) => mi.listVersions(mctx(), k === 'pack' ? 'pack' : 'mod', String(p), i == null ? undefined : String(i)))
-h('mods:install', (i: unknown, p: unknown, v: unknown) => withTask('mod', 'Mod kuruluyor…', c => mi.installMod(c, String(i), String(p), v == null ? undefined : String(v)), r => `Mod: ${r.installed.join(', ') || 'zaten kurulu'}`))
-h('mods:uninstall', (i: unknown, p: unknown, force: unknown) => mi.removeMod(mctx(), String(i), String(p), force === true))
-h('mods:toggle', (i: unknown, p: unknown, force: unknown) => mi.toggleMod(mctx(), String(i), String(p), force === true))
+h('mods:install', (i: unknown, p: unknown, v: unknown) => (free(i), withTask('mod', 'Mod kuruluyor…', c => mi.installMod(c, String(i), String(p), v == null ? undefined : String(v)), r => `Mod: ${r.installed.join(', ') || 'zaten kurulu'}`)))
+h('mods:uninstall', (i: unknown, p: unknown, force: unknown) => (free(i), mi.removeMod(mctx(), String(i), String(p), force === true)))
+h('mods:toggle', (i: unknown, p: unknown, force: unknown) => (free(i), mi.toggleMod(mctx(), String(i), String(p), force === true)))
 h('mods:check', (i: unknown) => mi.checkUpdates(mctx(), String(i)))
-h('mods:update', (i: unknown, p: unknown) => withTask('mod', 'Mod güncelleniyor…', c => mi.updateMod(c, String(i), String(p)), () => 'Mod güncellendi'))
+h('mods:update', (i: unknown, p: unknown) => (free(i), withTask('mod', 'Mod güncelleniyor…', c => mi.updateMod(c, String(i), String(p)), () => 'Mod güncellendi')))
+h('mods:check1', (i: unknown, p: unknown) => mi.checkOne(mctx(), String(i), String(p)))
+h('mods:change', (i: unknown, p: unknown, v: unknown) => (free(i), withTask('mod', 'Mod sürümü değiştiriliyor…', c => mi.changeVersion(c, String(i), String(p), v ? String(v) : undefined), r => `Mod: ${r.from} → ${r.to}`)))
+h('mods:fsize', (i: unknown, p: unknown) => ({ size: mi.modFileSize(mctx(), String(i), String(p)) }))
+h('mods:backfill', (i: unknown) => mi.backfillNeeds(mctx(), String(i)))
 h('mods:installPack', (p: unknown, v: unknown) => withTask('pack', 'Mod paketi kuruluyor…', c => mi.installModpack(c, String(p), v == null ? undefined : String(v)), r => `Mod paketi: ${r.instance.name}`))
 // Hesaplar: çevrimdışı hesap eklemek için sahiplik kanıtı olan (Minecraft sahibi) bir Microsoft oturumu şarttır
 const accSave = (a: accounts.Accounts) => { accounts.save(data.dir, a); return { accounts: a } }
@@ -318,6 +336,7 @@ let bootDone = false
 ipcMain.handle('perf:mark', (_e, name: unknown) => {
   if (name !== 'firstFrame' && name !== 'interactive') return
   marks[name] = performance.now()
+  if (name === 'interactive') { const ct = (process as unknown as { getCreationTime?: () => number | null }).getCreationTime?.(); if (typeof ct === 'number' && ct > 0) marks.sinceCreate = Date.now() - ct } // süreç oluşturulduktan sonra geçen gerçek süre
   if (name === 'interactive' && !bootDone) { bootDone = true; const bm = Date.now() - os.uptime() * 1000; perf.addBoot(data.dir, app.getVersion(), Number.isFinite(bm) ? bm : null, marks) }
 })
 h('perf:get', () => {

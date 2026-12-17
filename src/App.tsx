@@ -23,6 +23,7 @@ import { useAuth } from './lib/useAuth'
 import { useProfiles } from './lib/useProfiles'
 import { useGame } from './lib/useGame'
 import { useTarget } from './lib/useTarget'
+import { homeLayout } from './lib/homeLayout'
 
 export default function App() {
   const [page, setPage] = useState<Page>('home'), [msg, setMsg] = useState(''), tm = useRef<number | undefined>(undefined)
@@ -35,6 +36,9 @@ export default function App() {
   useEffect(() => { if (page !== 'packs') setSearch(undefined) }, [page]) // eski arama, Mod Kütüphanesi'ne sonradan girince geri gelmesin
   const pw: typeof p = { ...p, setSelId: id => t.selectProfile(id) } // her profil seçimi başlatma hedefini de günceller
   useEffect(() => { requestAnimationFrame(() => requestAnimationFrame(() => { void window.tank?.perf.mark('interactive') })) }, []) // ilk çizimden sonra açılış süresi kaydedilir
+  const [home, setHome] = useState({ news: true, ups: true })
+  useEffect(() => { const load = () => { void window.tank?.settings.get().then(r => setHome({ news: r.settings.homeNews, ups: r.settings.homeUpdates })) }; load(); window.addEventListener('tc:settings', load); return () => window.removeEventListener('tc:settings', load) }, [])
+  const hl = homeLayout(home.news, home.ups)
   const idx = NAV.findIndex(n => n[0] === page)
   const us = upd.state
   const notices: Notice[] = [
@@ -60,11 +64,11 @@ export default function App() {
       </aside>
       <div className="shell">
         <TopBar onSearch={q => { setSearch({ q, n: Date.now() }); setPage('packs') }} notices={notices} go={setPage} />
-        <div className={'body page-' + page}>
+        <div className={'body page-' + page + (page === 'home' && !hl.rail ? ' norail' : '')}>
           <main key={page}>
             <UpdateBanner upd={upd} />
             <Suspense fallback={<section className="view on"><Skeleton h={90} r={16} /></section>}>
-            {page === 'home' && <Home go={setPage} g={g} t={t} p={p} onNewProfile={() => setNewP(true)} />}
+            {page === 'home' && <Home go={setPage} g={g} t={t} p={p} onNewProfile={() => setNewP(true)} wide={!hl.rail} />}
             {page === 'library' && <Library toast={toast} g={g} p={pw} t={t} go={setPage} />}
             {page === 'servers' && <Servers toast={toast} g={g} t={t} />}
             {page === 'packs' && <ModLibrary toast={toast} g={g} p={pw} query={search} />}
@@ -73,7 +77,7 @@ export default function App() {
             {page === 'settings' && <Settings upd={upd} g={g} t={t} />}
             </Suspense>
           </main>
-          {(page === 'home' || page === 'packs') && <RightRail kind={page === 'home' ? 'home' : 'mods'} go={setPage} />}
+          {(page === 'packs' || (page === 'home' && hl.rail)) && <RightRail kind={page === 'home' ? 'home' : 'mods'} go={setPage} news={hl.news} ups={hl.ups} />}
         </div>
         <Dock g={g} dl={dl} p={p} t={t} go={setPage} />
       </div>

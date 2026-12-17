@@ -8,26 +8,26 @@ import { ICONS } from '../lib/icons'
 import { LN } from '../lib/labels'
 import { FallbackIcon } from '../components/FeaturedCard'
 import VersionPicker from '../components/VersionPicker'
-import { Ic, Select } from '../components/ui'
+import { Ic, Select, Skeleton } from '../components/ui'
+import { useFeatured } from '../lib/featuredStore'
 import type { Opt } from '../components/ui'
 
 const dur = (ms: number) => { const m = Math.round(ms / 60000); return m < 60 ? `${m} dk` : `${Math.floor(m / 60)} sa ${m % 60} dk` }
 const compact = new Intl.NumberFormat('tr-TR', { notation: 'compact' })
 
-// Modrinth'in gerçek en çok indirilen modları (çevrimdışıysa bölüm gösterilmez)
-function Featured({ go }: { go: (p: Page) => void }) {
-  const [hits, setHits] = useState<ModHit[]>([])
-  useEffect(() => { window.tank?.mods.search({ query: '', type: 'mod', sort: 'downloads' }).then(r => { if (r.ok) setHits(r.hits.slice(0, 3)) }) }, [])
-  if (!hits.length) return null
+// Modrinth'in en çok indirilen modları: kayıtlı kopya anında, güncel veri arka planda; görseller diskten (sabit boyutlu kartlar, yüklenirken kayma yok)
+function Featured({ go, wide }: { go: (p: Page) => void; wide: boolean }) {
+  const f = useFeatured(), hits = f.hits.slice(0, wide ? 4 : 3), img = (u: string | null) => (u ? f.imgs[u] : undefined)
   return (<>
     <h2 className="sec">Öne çıkanlar<a className="lnk" style={{ marginLeft: 'auto', textTransform: 'none', letterSpacing: 0 }} onClick={() => go('packs')}>Tümünü gör →</a></h2>
-    <div className="grid">{hits.map(h => (
-      <div className="card" key={h.id}><div className="cv"><span className="ld">Mod</span>{h.cover ? <img alt="" src={h.cover} loading="lazy" decoding="async" /> : <div className="fbg fall"><FallbackIcon src={h.icon} /></div>}</div>
-        <div className="cb"><h3>{h.title}</h3><p>{h.desc}</p><div className="meta"><div className="chips"><span>⬇ {compact.format(h.downloads)}</span><span>{h.author}</span></div><button className="btn g" onClick={() => go('packs')}>Kütüphane</button></div></div></div>))}</div>
+    <div className={'grid fgrid' + (wide ? ' wide' : '')}>{hits.length ? hits.map(h => (
+      <div className="card" key={h.id}><div className="cv"><span className="ld">Mod</span>{img(h.cover) ? <img alt="" src={img(h.cover)} decoding="async" /> : <div className="fbg fall"><FallbackIcon src={img(h.icon) ?? null} /></div>}</div>
+        <div className="cb"><h3>{h.title}</h3><p>{f.tr[h.desc] ?? h.desc}</p><div className="meta"><div className="chips"><span>⬇ {compact.format(h.downloads)}</span><span>{h.author}</span></div><button className="btn g" onClick={() => go('packs')}>Kütüphane</button></div></div></div>))
+      : Array.from({ length: wide ? 4 : 3 }, (_, i) => <div className="card skc" key={i}><div className="cv"><div className="fbg fall" /></div><div className="cb"><Skeleton w="50%" h={16} /><Skeleton h={12} /><Skeleton w="70%" h={12} /></div></div>)}</div>
   </>)
 }
 
-export default function Home({ go, g, t, p, onNewProfile }: { go: (p: Page) => void; g: Game; t: Target; p: Profiles; onNewProfile: () => void }) {
+export default function Home({ go, g, t, p, onNewProfile, wide }: { go: (p: Page) => void; g: Game; t: Target; p: Profiles; onNewProfile: () => void; wide: boolean }) {
   const [st, setSt] = useState<PlayStats | null>(null)
   useEffect(() => { window.tank?.stats.get().then(r => { if (r.ok) setSt(r.stats) }) }, [g.live])
   const tiles: [string, string, () => void][] = [['Mod Kütüphanesi', 'puzzle', () => go('packs')], ['Sunucu Ekle', 'servers', () => go('servers')], ['Profil Oluştur', 'library', onNewProfile], ['Ayarlar', 'settings', () => go('settings')]]
@@ -58,7 +58,7 @@ export default function Home({ go, g, t, p, onNewProfile }: { go: (p: Page) => v
         {tiles.map(([n, ic, fn]) => <button key={n} className="qt" onClick={fn}><svg viewBox="0 0 24 24" dangerouslySetInnerHTML={{ __html: ICONS[ic] }} />{n}</button>)}
         <div className="qt qlast"><div><span className="st">Son oynanan</span><b>{g.last ?? 'Henüz oynanmadı'}</b></div><button className="btn" disabled={g.busy || t.loading || t.blocked} onClick={() => t.play()}>{g.last ? 'DEVAM ET' : 'BAŞLAT'}</button></div>
       </div>
-      <Featured go={go} />
+      <Featured go={go} wide={wide} />
     </section>
   )
 }
