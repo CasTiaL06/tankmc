@@ -2,7 +2,7 @@ import { createHash } from 'crypto'
 import { fetchBuffer } from './fetchbytes'
 
 // Modrinth ücretsiz genel API'si (v2). Her istekte tanımlayıcı User-Agent gönderilir.
-export const UA = 'TankClient/0.2.0 (open-source Minecraft launcher)'
+export const UA = 'TankClient/0.2.1 (open-source Minecraft launcher)'
 export const LOADERS = ['fabric', 'forge', 'neoforge', 'quilt']
 export const ID = /^[A-Za-z0-9_-]{1,64}$/
 const BASE = 'https://api.modrinth.com/v2'

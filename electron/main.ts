@@ -23,6 +23,7 @@ import * as sicons from './srvicons'
 import * as ic from './imgcache'
 import * as ft from './featured'
 import * as rl from './runlock'
+import * as rlog from './rlog'
 import * as vm from './vermgr'
 import { javaCheck } from './javacheck'
 import { performance } from 'perf_hooks'
@@ -40,6 +41,9 @@ import { spawn } from 'child_process'
 app.setName('TankClient')
 const data = resolveDataDir({ portableDir: process.env.PORTABLE_EXECUTABLE_DIR, appData: app.getPath('appData') })
 app.setPath('userData', data.dir)
+// Tek örnek: aynı veri dizinine iki TankClient yazmasın (profil/ayar dosyalarının bozulmasını önler); ikinci başlatma mevcut pencereyi öne getirir
+const single = app.requestSingleInstanceLock()
+if (!single) app.quit()
 
 let win: BrowserWindow
 // İndirme merkezi: değişiklikler en fazla ~3 kez/sn arayüze iletilir
@@ -320,6 +324,7 @@ h('mods:update', (i: unknown, p: unknown) => (free(i), withTask('mod', 'Mod gün
 h('mods:check1', (i: unknown, p: unknown) => mi.checkOne(mctx(), String(i), String(p)))
 h('mods:change', (i: unknown, p: unknown, v: unknown) => (free(i), withTask('mod', 'Mod sürümü değiştiriliyor…', c => mi.changeVersion(c, String(i), String(p), v ? String(v) : undefined), r => `Mod: ${r.from} → ${r.to}`)))
 h('mods:fsize', (i: unknown, p: unknown) => ({ size: mi.modFileSize(mctx(), String(i), String(p)) }))
+h('prof:folder', async (i: unknown) => { const err = await shell.openPath(mi.modsFolder(mctx(), String(i))); if (err) throw new Error('Klasör açılamadı') })
 h('mods:backfill', (i: unknown) => mi.backfillNeeds(mctx(), String(i)))
 h('mods:installPack', (p: unknown, v: unknown) => withTask('pack', 'Mod paketi kuruluyor…', c => mi.installModpack(c, String(p), v == null ? undefined : String(v)), r => `Mod paketi: ${r.instance.name}`))
 // Hesaplar: çevrimdışı hesap eklemek için sahiplik kanıtı olan (Minecraft sahibi) bir Microsoft oturumu şarttır
@@ -337,14 +342,26 @@ ipcMain.handle('perf:mark', (_e, name: unknown) => {
   if (name !== 'firstFrame' && name !== 'interactive') return
   marks[name] = performance.now()
   if (name === 'interactive') { const ct = (process as unknown as { getCreationTime?: () => number | null }).getCreationTime?.(); if (typeof ct === 'number' && ct > 0) marks.sinceCreate = Date.now() - ct } // süreç oluşturulduktan sonra geçen gerçek süre
-  if (name === 'interactive' && !bootDone) { bootDone = true; const bm = Date.now() - os.uptime() * 1000; perf.addBoot(data.dir, app.getVersion(), Number.isFinite(bm) ? bm : null, marks) }
+  if (name === 'interactive' && !bootDone) {
+    bootDone = true; const bm = Date.now() - os.uptime() * 1000, now = Date.now()
+    const mode: perf.RunMode = !app.isPackaged ? 'dev' : process.env.PORTABLE_EXECUTABLE_FILE ? 'portable' : 'installed'
+    if (mode === 'portable') { // çıkarma klasörünün oluşturulma zamanı (Windows birthtime) ile süreç oluşturma zamanından paketten çıkarma süresi
+      let birth: number | null = null; try { birth = fs.statSync(path.dirname(process.execPath)).birthtimeMs } catch { birth = null }
+      const ct = (process as unknown as { getCreationTime?: () => number | null }).getCreationTime?.() ?? null, t = perf.portableTimes(birth, typeof ct === 'number' ? ct : null, now)
+      if (t) { marks.portableExtract = t.extract; marks.launchTotal = t.launchTotal }
+    }
+    perf.addBoot(data.dir, app.getVersion(), Number.isFinite(bm) ? bm : null, marks, now, mode)
+  }
 })
 h('perf:get', () => {
   const boots = perf.loadBoots(data.dir), mem = (app.getAppMetrics() as { type: string; memory: { workingSetSize: number } }[]).map(m => ({ type: m.type, mb: Math.round(m.memory.workingSetSize / 1024) }))
-  return { boots, summary: perf.summarize(boots), mem, totalMb: mem.reduce((a, b) => a + b.mb, 0), ver: app.getVersion() }
+  return { boots, summary: { ...perf.summarize(boots), modes: perf.modeSummary(boots), mode: boots[boots.length - 1]?.mode ?? 'unknown' }, mem, totalMb: mem.reduce((a, b) => a + b.mb, 0), ver: app.getVersion() }
 })
 const marks: Record<string, number> = {}
+app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.show(); win.focus() } })
+ipcMain.handle('log:renderer', (_e, kind: unknown, msg: unknown, stack: unknown) => { rlog.append(path.join(app.getPath('userData'), 'logs'), kind, msg, stack) })
 app.whenReady().then(() => {
+  if (!single) return
   marks.ready = performance.now()
   if (data.migrationError) dialog.showErrorBox('TankClient', `Eski veriler (TANKmc) yeni klasöre kopyalanamadı. Eski klasörün yerinde duruyor, hiçbir veri silinmedi.\n\n${data.migrationError}`)
   applyLogin()

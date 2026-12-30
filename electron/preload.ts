@@ -28,7 +28,7 @@ contextBridge.exposeInMainWorld('tank', {
   },
   loaders: { games: (k: string) => ipcRenderer.invoke('loaders:games', k), versions: (k: string, mc: string) => ipcRenderer.invoke('loaders:versions', k, mc) },
   prof: {
-    update: (id: string, patch: unknown) => ipcRenderer.invoke('prof:update', id, patch), duplicate: (id: string) => ipcRenderer.invoke('prof:duplicate', id),
+    update: (id: string, patch: unknown) => ipcRenderer.invoke('prof:update', id, patch), openFolder: (id: string) => ipcRenderer.invoke('prof:folder', id), duplicate: (id: string) => ipcRenderer.invoke('prof:duplicate', id),
     worlds: (id: string) => ipcRenderer.invoke('prof:worlds', id), exportTo: (id: string, saves: boolean) => ipcRenderer.invoke('prof:export', id, saves), importFrom: () => ipcRenderer.invoke('prof:import'),
   },
   cont: {
@@ -39,6 +39,7 @@ contextBridge.exposeInMainWorld('tank', {
   tr: { many: (list: string[]) => ipcRenderer.invoke('tr:many', list) },
   img: { get: (urls: string[], fetchMissing: boolean) => ipcRenderer.invoke('img:get', urls, fetchMissing) },
   featured: { get: () => ipcRenderer.invoke('featured:get'), onUpdate: (cb: (p: unknown) => void) => { const f = (_e: unknown, p: unknown) => cb(p); ipcRenderer.on('featured:update', f); return () => { ipcRenderer.removeListener('featured:update', f) } } },
+  log: (kind: string, msg: string, stack?: string) => ipcRenderer.invoke('log:renderer', kind, msg, stack),
   perf: { mark: (n: string) => ipcRenderer.invoke('perf:mark', n), get: () => ipcRenderer.invoke('perf:get') },
   vers: { info: () => ipcRenderer.invoke('versions:info'), plan: (id: string) => ipcRenderer.invoke('versions:plan', id), remove: (id: string) => ipcRenderer.invoke('versions:remove', id) },
   launch: { check: (profileId: string | null, version: string) => ipcRenderer.invoke('launch:check', profileId, version) },

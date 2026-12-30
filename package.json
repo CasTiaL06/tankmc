@@ -1,6 +1,6 @@
 {
   "name": "tankclient",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "TankClient Minecraft Launcher",
   "main": "dist-electron/main.js",
   "scripts": {
@@ -43,8 +43,13 @@
       "language": "1055"
     },
     "portable": {
-      "artifactName": "TankClient-Portable-${version}.exe"
-    }
+      "artifactName": "TankClient-Portable-${version}.exe",
+      "splashImage": "build/splash.bmp"
+    },
+    "electronLanguages": [
+      "tr",
+      "en-US"
+    ]
   },
   "dependencies": {
     "react": "^18.3.1",

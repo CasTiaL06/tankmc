@@ -145,3 +145,11 @@ build/      uygulama ikonu
 10. **Tanılama:** güncelleme sonrası ilk açılışta türü “Güncelleme sonrası ilk açılış” görünmeli.
 
 `npm test` (Node 22.6+) tüm otomatik testleri çalıştırır.
+
+## v0.2.1 manuel test listesi (Windows)
+1. **Mod yönetimi penceresi:** Kütüphane → bir profilde “Mod yönetimi” (simge) → sayfa değişmeden pencere açılmalı; ara, süz, sırala, toplu seç, etkinleştir/devre dışı, güncelleme kontrolü, bir moda tıklayıp ayrıntı/sürüm değiştir; Esc ile kapat; “Mod ekle” Mod Kütüphanesi’ne gitmeli.
+2. **Panel ayarları:** Ayarlar → Görünüm: “Son güncellenenleri göster”i kapat; hem ana sayfada hem Mod Kütüphanesi’nde sütun kalkmalı ve içerik genişlemeli.
+3. **Açılış (Portable):** güncelleme sonrası ve normal açılışlar; Ayarlar → Launcher → Tanılama’da “Portable paketten çıkarma” ve “Başlatmadan kullanıma toplam” değerlerini kaydet; açılışta splash görünmeli. Mümkünse aynı sürümün Setup (kurulumlu) halini de dene ve toplam süreyi karşılaştır.
+4. **Tek örnek:** uygulama açıkken ikinci kez başlat; yeni pencere açılmamalı, mevcut pencere öne gelmeli.
+5. **Genel:** sekmeler arasında hızlı gezin; RAM’i Görev Yöneticisi’nden izle; uygulama normal çalışmalı.
+`npm test` tüm otomatik testleri çalıştırır.

@@ -17,7 +17,7 @@ export function load(dir: string, now = Date.now()): { at: number; hits: FHit[] 
 }
 export function save(dir: string, hits: unknown[], now = Date.now()): FHit[] {
   const c = hits.map(clean).filter((x): x is FHit => !!x).slice(0, 4)
-  if (c.length) { try { fs.writeFileSync(file(dir), JSON.stringify({ at: now, hits: c })) } catch { /* yazılamadı */ } }
+  if (c.length) { try { const f = file(dir), tmp = f + '.tmp'; fs.writeFileSync(tmp, JSON.stringify({ at: now, hits: c })); fs.renameSync(tmp, f) } catch { /* yazılamadı */ } }
   return c
 }
 export const needsRefresh = (at: number | null, now = Date.now()) => at === null || now - at > REFRESH

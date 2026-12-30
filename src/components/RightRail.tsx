@@ -24,9 +24,6 @@ export default function RightRail({ kind, go, news: showNews = true, ups: showUp
         {news.slice(0, 2).map(n => <div key={n.version + n.title} className="nw">{n.image && <img alt="" src={n.image} loading="lazy" />}<b>{n.title}</b><p>{n.text}</p><span className="st">{n.date ?? ''}</span></div>)}</div>}
       {wantUps && ups.length > 0 && <div className="wd"><h4>Son güncellenenler<a className="lnk" onClick={() => go('packs')}>Tümü →</a></h4>
         {ups.map(h => <div key={h.id} className="wr">{h.icon ? <img className="th s" alt="" src={h.icon} loading="lazy" /> : <span className="th s" />}<div className="mt"><b>{h.title}</b><span>{h.desc}</span><span className="st">{daysAgo(h.updated)}</span></div></div>)}</div>}
-      {kind === 'mods' && <div className="wd"><h4>Hızlı erişim</h4>
-        <div className="qg">{([['library', 'Kütüphane'], ['servers', 'Sunucular'], ['settings', 'Ayarlar'], ['downloads', 'İndirmeler']] as const).map(([k, v]) => <button key={k} className="qt s" onClick={() => go(k)}><svg viewBox="0 0 24 24" dangerouslySetInnerHTML={{ __html: ICONS[k] }} />{v}</button>)}</div></div>}
-      {kind === 'mods' && <div className="wd quote"><span>“</span>Oyun seninle daha güzel.<small>— TankClient</small></div>}
     </aside>
   )
 }

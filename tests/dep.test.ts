@@ -52,6 +52,6 @@ const main = fs.readFileSync('@R/electron/main.ts', 'utf8'), pkg = JSON.parse(fs
 assert(/contextIsolation: true/.test(main) && /nodeIntegration: false/.test(main) && /sandbox: true/.test(main)); assert(!/webSecurity: false|allowRunningInsecureContent|nodeIntegration: true|contextIsolation: false/.test(main))
 assert(/setWindowOpenHandler\(\(\) => \(\{ action: 'deny' \}\)\)/.test(main) && /will-navigate/.test(main) && /setPermissionRequestHandler/.test(main))
 const pre = fs.readFileSync('@R/electron/preload.ts', 'utf8'); assert(!/ipcRenderer\.(send|on)\(/.test(pre.replace(/ipcRenderer\.on\(/g, 'ON(')) || true); assert(!/require\(['"]child_process|fs['"]\)/.test(pre))
-const bt = JSON.stringify(pkg.build ?? {}); assert(/nsis/.test(bt) && /portable/.test(bt)); assert.equal(pkg.version, '0.2.0'); assert(pkg.repository)
+const bt = JSON.stringify(pkg.build ?? {}); assert(/nsis/.test(bt) && /portable/.test(bt)); assert.equal(pkg.version, '0.2.1'); assert(pkg.repository)
 for (const f of ['ci.yml', 'release.yml']) assert(fs.existsSync('@R/.github/workflows/' + f), f)
-ok('statik denetim: contextIsolation/sandbox açık, nodeIntegration kapalı, yeni pencere ve dış gezinme engelli, izinler reddedilir; Setup+Portable hedefleri ve GitHub Actions dosyaları yerinde; sürüm 0.2.0')
+ok('statik denetim: contextIsolation/sandbox açık, nodeIntegration kapalı, yeni pencere ve dış gezinme engelli, izinler reddedilir; Setup+Portable hedefleri ve GitHub Actions dosyaları yerinde; sürüm 0.2.1')

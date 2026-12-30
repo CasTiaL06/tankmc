@@ -2,6 +2,7 @@ import { memo, useState } from 'react'
 import ProfileIcon from '../components/ProfileIcon'
 import ProfileForm from '../components/ProfileForm'
 import PageHead from '../components/PageHead'
+import ProfileMods from '../components/ProfileMods'
 import { Empty, Ic, IconBtn, MoreMenu, PopMenu, Skeleton, confirmDialog } from '../components/ui'
 import type { MenuItem } from '../components/ui'
 import { LN } from '../lib/labels'
@@ -28,7 +29,7 @@ const Card = memo(function Card({ i, sel, target, busy, canPlay, items, onSel, o
 
 // Profiller: her biri bağımsız bir Minecraft örneği (kendi sürümü, yükleyicisi, modları, dünyaları, RAM/Java ayarı)
 export default function Library({ toast, g, p, t, go }: { toast: (m: string) => void; g: Game; p: Profiles; t: Target; go: (k: 'packs') => void }) {
-  const [q, setQ] = useState(''), [form, setForm] = useState<{ inst?: Inst } | null>(null), [busy, setBusy] = useState<string | null>(null), [ctx, setCtx] = useState<{ x: number; y: number; i: Inst } | null>(null)
+  const [q, setQ] = useState(''), [form, setForm] = useState<{ inst?: Inst } | null>(null), [busy, setBusy] = useState<string | null>(null), [modsFor, setModsFor] = useState<string | null>(null), [ctx, setCtx] = useState<{ x: number; y: number; i: Inst } | null>(null)
   const api = window.tank
   if (!api) return <section className="view on"><PageHead title="Kütüphane" sub="Profiller yalnızca masaüstü uygulamasında kullanılabilir." /></section>
   const L = (p.insts ?? []).filter(i => i.name.toLowerCase().includes(q.toLowerCase()))
@@ -53,9 +54,9 @@ export default function Library({ toast, g, p, t, go }: { toast: (m: string) => 
     const r = await api.pack.update(i.id, c.latest.id); setBusy(null)
     if (r.ok) { put(r.instance); toast('Paket güncellendi.') } else toast(r.error)
   }
-  const mods = (i: Inst) => { t.selectProfile(i.id); go('packs') }
+  const mods = (i: Inst) => { t.selectProfile(i.id); setModsFor(i.id) } // Kütüphane'den ayrılmadan profile özel mod yönetim penceresi
   const menu = (i: Inst): MenuItem[] => [
-    { label: 'Düzenle', icon: 'edit', onClick: () => setForm({ inst: i }) }, { label: 'Çoğalt', icon: 'copy', onClick: () => void dup(i) }, { label: 'Dışa aktar', icon: 'export', onClick: () => void exp(i) },
+    { label: 'Mod yönetimi', icon: 'mods', onClick: () => mods(i) }, { label: 'Düzenle', icon: 'edit', onClick: () => setForm({ inst: i }) }, { label: 'Çoğalt', icon: 'copy', onClick: () => void dup(i) }, { label: 'Dışa aktar', icon: 'export', onClick: () => void exp(i) },
     ...(i.pack ? [{ label: 'Paketi güncelle', icon: 'refresh', onClick: () => void packUp(i) }] : []), { label: 'Sil', icon: 'trash', danger: true, sep: true, onClick: () => void del(i) }]
   const canPlay = !g.busy && !g.live
   return (
@@ -69,6 +70,7 @@ export default function Library({ toast, g, p, t, go }: { toast: (m: string) => 
       {!p.insts && <div className="pgrid">{[0, 1, 2].map(i => <div key={i} className="pcard"><Skeleton h={120} r={0} /><div className="pbody"><Skeleton w="60%" h={16} /><Skeleton w="80%" h={12} /></div></div>)}</div>}
       {p.insts && !L.length && <Empty icon="folder" title={p.insts.length ? 'Aramanla eşleşen profil yok' : 'Henüz profilin yok'} text={p.insts.length ? undefined : '“Yeni profil” ile başla, bir profili içe aktar veya Mod Kütüphanesi’nden bir mod paketi kur.'} action={!p.insts.length ? <button className="btn" onClick={() => setForm({})}>+ YENİ PROFİL</button> : undefined} />}
       <div className="pgrid">{L.map(i => <Card key={i.id} i={i} sel={i.id === p.selId} target={t.r.inst?.id === i.id} busy={busy === i.id} canPlay={canPlay} items={menu(i)} onSel={() => t.selectProfile(i.id)} onPlay={() => play(i)} onMods={() => mods(i)} onCtx={e => { e.preventDefault(); setCtx({ x: e.clientX, y: e.clientY, i }) }} />)}</div>
+      {modsFor && p.insts?.find(x => x.id === modsFor) && <ProfileMods inst={p.insts.find(x => x.id === modsFor)!} g={g} toast={toast} put={put} onClose={() => setModsFor(null)} onAdd={() => { setModsFor(null); t.selectProfile(modsFor); go('packs') }} />}
       {ctx && <PopMenu at={{ x: ctx.x, y: ctx.y }} items={menu(ctx.i)} onClose={() => setCtx(null)} />}
       {form && <ProfileForm g={g} inst={form.inst} toast={toast} onClose={() => setForm(null)} onSaved={i => { put(i); t.selectProfile(i.id); setForm(null); toast(form.inst ? 'Profil kaydedildi.' : `“${i.name}” oluşturuldu.`) }} />}
     </section>

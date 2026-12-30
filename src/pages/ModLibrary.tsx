@@ -32,7 +32,7 @@ const saved: Partial<Record<Tab, View>> = {}, scrolls: Partial<Record<Tab, numbe
 
 // ---------- Ayrıntı paneli ----------
 type Compat = { s: 'loading' } | { s: 'ok'; versions: ProjVersion[]; total: number; rec: string | null } | { s: 'err'; msg: string; kind?: string }
-function Detail({ g, hit, kind, inst, insts, toast, onClose, onInst, onPack, onSelect }: { g: Game; hit: ModHit; kind: Kind; inst: Inst | undefined; insts: Inst[]; toast: (m: string) => void; onClose: () => void; onInst: (i: Inst) => void; onPack: (i: Inst) => void; onSelect: (id: string) => void }) {
+export function Detail({ g, hit, kind, inst, insts, toast, onClose, onInst, onPack, onSelect }: { g: Game; hit: ModHit; kind: Kind; inst: Inst | undefined; insts: Inst[]; toast: (m: string) => void; onClose: () => void; onInst: (i: Inst) => void; onPack: (i: Inst) => void; onSelect: (id: string) => void }) {
   const t = window.tank!
   const [proj, setProj] = useState<ModProject | null>(null), [err, setErr] = useState<{ msg: string; kind?: string } | null>(null), [compat, setCompat] = useState<Compat>({ s: 'loading' })
   const [tab, setTab] = useState<'gen' | 'sur' | 'bag' | 'gal' | 'not' | 'lis'>('gen'), [sel, setSel] = useState(''), [busy, setBusy] = useState(false), [worlds, setWorlds] = useState<string[]>([]), [world, setWorld] = useState('')
@@ -45,6 +45,7 @@ function Detail({ g, hit, kind, inst, insts, toast, onClose, onInst, onPack, onS
     return () => { alive = false }
   }, [hit.id, kind, inst?.id, inst?.mc, inst?.loader, retry])
   useEffect(() => { if (kind === 'datapack' && inst) t.prof.worlds(inst.id).then(r => { if (r.ok) { setWorlds(r.worlds); setWorld(w => (r.worlds.includes(w) ? w : r.worlds[0] ?? '')) } }) }, [kind, inst?.id])
+  useEffect(() => { const k = (e: globalThis.KeyboardEvent) => { if (e.key === 'Escape' && !document.querySelector('.ov,.selpop,.menu')) onClose() }; document.addEventListener('keydown', k); return () => document.removeEventListener('keydown', k) }, [])
   const cv = compat.s === 'ok' ? compat.versions : []
   // Bu mod seçili profilde kuruluysa ayrıntı ekranı "yönetim" moduna geçer (aynı modu ikinci kez kurmaya yönlendirmez)
   const rec = kind === 'mod' ? inst?.mods.find(m => m.projectId === hit.id) : undefined

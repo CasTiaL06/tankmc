@@ -169,6 +169,8 @@ export const checkUpdates = (c: Ctx, instId: string) => lock(async () => {
     } catch { failed++ } } }))
   return { updates, failed, unverified }
 })
+// Profilin mods klasörü (yoksa oluşturulur); yalnızca profil dizini içinde
+export function modsFolder(c: Ctx, instId: string): string { const { i } = get(c, instId), d = modsDir(c, i); fs.mkdirSync(d, { recursive: true }); return d }
 // Kurulu mod dosyasının boyutu (etkin ya da .disabled); dosya yoksa null
 export function modFileSize(c: Ctx, instId: string, pid: string): number | null {
   const { i } = get(c, instId), m = rec(i, pid)

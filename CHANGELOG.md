@@ -1,5 +1,20 @@
 # Değişiklik günlüğü
 
+## v0.2.1 — Startup, Profile Mod Management & Stability
+
+### Hatalar ve temel nedenleri
+- **Portable açılış 5–15 sn, tanılama 0,6–0,85 sn:** iki değer farklı şeyi ölçüyor. Portable sürüm bir kendi kendine açılan (NSIS) paket: her açılışta tüm uygulamayı geçici klasöre çıkarıyor ve Windows bu dosyaları tarıyor; güncelleme sonrası ilk açılışta yeni dosyalar için tarama daha uzun sürüyor. Tanılamanın ölçümü ise ancak Electron süreci başladıktan SONRA başlıyor. Artık portable sürümde çıkarma klasörünün oluşturulma zamanından “paketten çıkarma süresi” ve “başlatmadan kullanıma toplam süre” ölçülüyor ve Ayarlar → Launcher → Tanılama’da gösteriliyor (kurulum türüyle birlikte).
+- **Derleme (TS2488):** `lib: ["ES2020","DOM"]` ayarı TypeScript 5.x’te NodeList’in yinelenebilir olduğunu söylemez. `ui.tsx` düzeltmesi (`Array.from`) korundu, `tsconfig` lib’ine `DOM.Iterable` eklendi ve bu tür kalıpları (DOM koleksiyonu yayma/for-of, ES2020’de olmayan API’ler) yakalayan statik test eklendi.
+- **“Son güncellenenleri göster” yalnızca ana sayfada geçerliydi:** Mod Kütüphanesi sütunu ayarı yok sayıyordu. Artık iki sayfada da geçerli; kapalıysa sütun hiç oluşturulmuyor ve alan içeriğe dönüyor (Mod Kütüphanesi sütunundaki dolgu paneller — Hızlı erişim, söz — kaldırıldı).
+
+### Yeni
+- **Profile özel mod yönetim penceresi:** Kütüphane → profil → Modlar artık Kütüphane’den ayrılmadan açılır: arama (`/` ile odaklanır), süzgeçler (Etkin / Devre dışı / Güncelleme / Eksik bağımlılık / Yerel), sıralama, toplu seçim (etkinleştir / devre dışı / kaldır; bağımlılık uyarısı tek onayda), güncelleme kontrolü, tek mod güncelleme, ayrıntı + sürüm değiştirme (mevcut ayrıntı ekranı), mods klasörünü aç, mod listesini kopyala, “Mod ekle” (Mod Kütüphanesi’ne gider).
+- **Portable:** açılış ekranı (BMP) ve yalnızca `tr`/`en-US` Electron dilleri (daha az dosya = daha hızlı çıkarma/tarama).
+- **Dayanıklılık:** tek örnek kilidi (iki TankClient aynı veri dizinine yazamaz), sayfa başına hata sınırı (bir sayfa çökerse uygulama kapanmaz), sınırlı boyutlu yerel arayüz hata günlüğü (`logs/renderer.log`), tanılama ve öne çıkan dosyalarında atomik yazım.
+
+### Denetim notları
+- Bellek: dinleyici/zamanlayıcı/önbellek denetiminde sızıntı bulunmadı (tüm olay dinleyicileri temizleniyor, önbellekler adet/bayt sınırlı). Sekme geçişlerindeki geçici artış normal çöp toplama davranışı olarak değerlendirildi; zorla bellek temizleme yapılmadı.
+
 ## v0.2.0 — Personalization & Advanced Mod Management
 
 ### Hatalar ve temel nedenleri
